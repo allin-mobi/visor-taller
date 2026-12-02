@@ -289,6 +289,7 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .crow { cursor: pointer; user-select: none; -webkit-user-select: none; }
 .crow.sel { background: rgb(245 197 24 / .2); }
 .crow.sel .ctag { background: #f5c518; color: #1a1a1a; }
+#sel-rect.cotas { border-color: #f5c518 !important; background: rgb(245 197 24 / .12) !important; }   /* Cerebrus: recuadro de cotas */
 .cotas-sel-acc { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: rgb(245 197 24 / .14); border: 1px solid rgb(245 197 24 / .5); font-size: 13px; }
 .cotas-sel-acc[hidden] { display: none; }
 .cotas-sel-acc b { margin-right: auto; white-space: nowrap; }
@@ -902,7 +903,7 @@ div.note-hint { text-align: right; margin-top: 4px; }
           <button class="btn small" type="button" id="btn-cotas-none">Ocultar todas</button>
           <button class="mq" type="button" id="btn-cotas-ayuda" aria-expanded="false" aria-label="Cómo se usa la lista de cotas" title="Cómo se usa" style="margin-left:auto;align-self:center">?</button>
         </div>
-        <p class="layer-hint" id="cotas-ayuda" hidden>Click en una cota para elegirla · <kbd>Ctrl</kbd>+click suma o saca · <kbd>Shift</kbd>+click elige varias seguidas · <kbd>Supr</kbd> borra las elegidas · doble click cambia la etiqueta (R Rafix, M Minifix). Ocultar es solo en tu pantalla.</p>
+        <p class="layer-hint" id="cotas-ayuda" hidden>Click en una cota para elegirla · <kbd>Ctrl</kbd>+click suma o saca · <kbd>Shift</kbd>+click elige varias seguidas · en el dibujo, <kbd>Shift</kbd>+<kbd>Ctrl</kbd> y arrastrar un recuadro elige solo cotas · <kbd>Supr</kbd> borra las elegidas · doble click cambia la etiqueta (R Rafix, M Minifix). Ocultar es solo en tu pantalla.</p>
         <div class="cotas-sel-acc" id="cotas-sel-acc" hidden><b id="cotas-sel-n"></b>
           <button class="btn small" type="button" id="btn-cotas-sel-ocultar">Ocultar</button>
           <button class="btn small" type="button" id="btn-cotas-sel-borrar">Borrar</button>
@@ -1279,6 +1280,7 @@ let modelSeq = 0;          // Cerebrus: cuántos modelos se mostraron (el arranq
 const filt = { puertas: true, fondos: true, altas: true };   // Cerebrus: botones Puertas / Fondos / Alacenas
 const hayModulos = () => !!(model && model.modulos && model.modulos.length);
 const puedeMover = () => !!(hayModulos() && model.cb && model.cb.mover);   // Cerebrus: "Mover módulos" habilitado
+const pisoZ = () => (model && model.pisoZ) || 0;   // Cerebrus: altura del piso (0 en la cocina; en un plano, lo más bajo del dibujo)
 
 /* ---------------------------------------------------------------------
    Medidas de una pieza: largo × ancho × espesor (aunque esté girada)
@@ -1742,6 +1744,7 @@ function showModel(m) {
   $('#filt-seg').hidden = !m.cb;
   $('[data-filt="altas"]').hidden = !(m.modulos && m.modulos.length > 1 && m.modulos.some((u) => u.cat === 'alta'));
   $('#ens-tools').hidden = !puedeMover();
+  $('#btn-reacomodar').hidden = !(m.cb && m.cb.posicionesAutomaticas);   // Cerebrus: Reacomodar solo en la cocina del Cotizator
 
   $('#search').value = '';
   buildList();
@@ -1762,7 +1765,7 @@ function rebuildGrid() {
   const half = Math.ceil((size * 0.6 + major * 0.8) / major) * major;
   const cx = Math.round((box.min.x + box.max.x) / 2 / major) * major;
   const cy = Math.round((box.min.y + box.max.y) / 2 / major) * major;
-  const z = (hayModulos() ? Math.min(0, box.min.z) : box.min.z) - 0.5 / k;   // Cerebrus: con módulos, la cuadrícula es el piso
+  const z = (hayModulos() ? Math.min(pisoZ(), box.min.z) : box.min.z) - 0.5 / k;   // Cerebrus: con módulos, la cuadrícula es el piso
   const minor = [], maj = [];
   for (let t = -half; t <= half + 1e-6; t += step) {
     const arr = Math.abs(Math.round(t / step) % 10) === 0 ? maj : minor;
@@ -2046,6 +2049,7 @@ function helpHTML() {
     ['Acercarse a una pieza', '<kbd>Doble click</kbd>'],
     ['Medir distancias', '<kbd>M</kbd> o botón Medir'],
     ['Borrar una cota', 'Click en su número + <kbd>Supr</kbd>'],   // Cerebrus (Coco, 02/12)
+    ['Elegir solo cotas con un recuadro', '<kbd>Shift</kbd>+<kbd>Ctrl</kbd> + arrastrar'],   // Cerebrus (Coco, 02/12)
   ];
   // Cerebrus: con módulos, cómo ubicarlos
   const coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -2649,7 +2653,7 @@ const touchIds = new Set();   // dedos apoyados: con dos, se mueve/acerca la vis
 stageEl.addEventListener('pointerdown', (e) => {
   if (e.target !== canvas) return;
   if (modDrag) { e.stopImmediatePropagation(); return; }   // otro dedo mientras se arrastra
-  if (!moveMode || !puedeMover() || measuring || printPick || e.button !== 0) return;
+  if (!moveMode || !puedeMover() || measuring || printPick || e.button !== 0 || soloCotas(e)) return;
   const hit = hitAt(e.clientX, e.clientY);
   if (!hit) return;   // en el vacío: recuadro de selección o girar la vista, como siempre
   e.stopImmediatePropagation();
@@ -2724,6 +2728,7 @@ canvas.addEventListener('pointerup', (e) => {
     lastTap = { t: now, x: e.clientX, y: e.clientY };
   }
   if (measuring) { measureClick(e.clientX, e.clientY, e.shiftKey); return; }
+  if (soloCotas(e)) return;   // Cerebrus: Shift+Ctrl es solo para las cotas
   const p = pickAt(e.clientX, e.clientY);
   const add = e.ctrlKey || e.metaKey || e.shiftKey;
   if (p) selectPieces([p.i], add ? 'toggle' : 'replace');
@@ -2749,7 +2754,7 @@ canvas.addEventListener('dblclick', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (printPick) return;
   // click izquierdo apretado y arrastrando: recuadro de selección
-  if (down && down.id === e.pointerId && down.b === 0 && (e.buttons & 1) && !measuring && (e.pointerType !== 'touch' || boxMode)) {
+  if (down && down.id === e.pointerId && down.b === 0 && (e.buttons & 1) && (!measuring || soloCotas(e)) && (e.pointerType !== 'touch' || boxMode)) {
     if (boxDrag || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { updateBox(e); tipEl.hidden = true; setHover(null); }
     return;
   }
@@ -2777,24 +2782,34 @@ canvas.addEventListener('pointercancel', () => { endBox(); down = null; });
    Selección con recuadro, como en Rhino:
    hacia la derecha = lo que queda entero adentro · hacia la izquierda = todo lo que toca
    Shift suma a lo seleccionado · Ctrl quita
+   Cerebrus: Shift+Ctrl = el recuadro elige SOLO COTAS (las suma a las elegidas; las piezas no se tocan) (Coco, 02/12)
    --------------------------------------------------------------------- */
 const selRectEl = $('#sel-rect');
 let boxDrag = null;
+const soloCotas = (e) => !!(e && e.shiftKey && (e.ctrlKey || e.metaKey));
 function updateBox(e) {
   const r = canvas.getBoundingClientRect();
   const x0 = down.x - r.left, y0 = down.y - r.top;
   const x1 = Math.max(0, Math.min(r.width, e.clientX - r.left)), y1 = Math.max(0, Math.min(r.height, e.clientY - r.top));
   const crossing = x1 < x0;
-  boxDrag = { crossing, rect: { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) } };
+  const deCotas = soloCotas(e) && cotas.length > 0;   // Cerebrus
+  boxDrag = { crossing, deCotas, rect: { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) } };
   Object.assign(selRectEl.style, { left: boxDrag.rect.x + 'px', top: boxDrag.rect.y + 'px', width: boxDrag.rect.w + 'px', height: boxDrag.rect.h + 'px' });
   selRectEl.classList.toggle('crossing', crossing);
-  selRectEl.firstElementChild.textContent = crossing ? 'Todo lo que toca' : 'Lo que queda adentro';
+  selRectEl.firstElementChild.textContent = deCotas ? (crossing ? 'Cotas que toca' : 'Cotas que quedan adentro') : crossing ? 'Todo lo que toca' : 'Lo que queda adentro';
+  selRectEl.classList.toggle('cotas', deCotas);
   selRectEl.hidden = false;
 }
-function endBox() { boxDrag = null; selRectEl.hidden = true; }
+function endBox() { boxDrag = null; selRectEl.hidden = true; selRectEl.classList.remove('cotas'); }
 function finishBox(e) {
-  const { rect, crossing } = boxDrag;
+  const { rect, crossing, deCotas } = boxDrag;
   endBox();
+  if (deCotas) {   // Cerebrus: solo cotas
+    const lista = cotasInBox(rect, crossing);
+    if (lista.length) { elegirCotas(lista, 'sumar'); cotaAncla = lista[lista.length - 1]; }
+    return;
+  }
+  if (soloCotas(e)) return;
   const mode = e.shiftKey ? 'add' : (e.ctrlKey || e.metaKey) ? 'remove' : 'replace';
   let ids = piecesInBox(rect, crossing);
   // Cerebrus: moviendo módulos, el recuadro elige módulos enteros
@@ -2815,6 +2830,32 @@ function segHitsRect(ax, ay, bx, by, x0, y0, x1, y1) {
     return true;
   };
   return clip(-dx, ax - x0) && clip(dx, x1 - ax) && clip(-dy, ay - y0) && clip(dy, y1 - ay);
+}
+// Cerebrus: cotas a la vista dentro del recuadro (adentro = la línea entera · tocando = la línea o el número)
+function cotasInBox(R, crossing) {
+  cam.updateMatrixWorld();
+  const cw = canvas.clientWidth, ch = canvas.clientHeight, cr = canvas.getBoundingClientRect();
+  const x0 = R.x, y0 = R.y, x1 = R.x + R.w, y1 = R.y + R.h;
+  const dentro = (q) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+  const aPantalla = (v, mw) => { const q = v.clone().applyMatrix4(mw).project(cam); return q.z > 1 ? null : { x: (q.x + 1) / 2 * cw, y: (1 - q.y) / 2 * ch }; };
+  const out = [];
+  for (const c of cotas) {
+    if (c.oculta || !c.grp || !c.grp.parent) continue;
+    const mw = c.grp.matrixWorld;
+    const a = aPantalla(c.a.clone().add(c.off), mw), b = aPantalla(c.b.clone().add(c.off), mw);
+    if (!a || !b) continue;
+    let ok;
+    if (!crossing) ok = dentro(a) && dentro(b);
+    else {
+      ok = segHitsRect(a.x, a.y, b.x, b.y, x0, y0, x1, y1);
+      if (!ok && c.chip && !c.chip.hidden) {
+        const k = c.chip.getBoundingClientRect();
+        if (k.width) ok = !(k.right - cr.left < x0 || k.left - cr.left > x1 || k.bottom - cr.top < y0 || k.top - cr.top > y1);
+      }
+    }
+    if (ok) out.push(c);
+  }
+  return out;
 }
 function piecesInBox(R, crossing) {
   cam.updateMatrixWorld();
@@ -3182,7 +3223,7 @@ function elegirCotas(lista, modo = 'solo') {
   for (const c of lista) { if (modo === 'alternar' && cotasSel.has(c)) cotasSel.delete(c); else cotasSel.add(c); }
   pintarElegidas();
 }
-document.addEventListener('pointerdown', (e) => { if (cotasSel.size && !(e.target.closest && e.target.closest('.cota-chip, #panel-cotas'))) elegirCotas([]); }, true);
+document.addEventListener('pointerdown', (e) => { if (cotasSel.size && !soloCotas(e) && !(e.target.closest && e.target.closest('.cota-chip, #panel-cotas'))) elegirCotas([]); }, true);
 // borrar varias juntas (las que uno puede: en un plano de obra, las propias; un jefe, todas)
 function borrarCotas(lista) {
   lista = lista.filter((c) => cotas.includes(c));
@@ -3930,7 +3971,7 @@ function measureCardHTML() {
       <ul class="snaps" aria-label="Dónde se pega el punto">${['vertex', 'mid', 'edge', 'face', 'eje', 'ejemid'].map((k) => `<li>${SNAP_SVG[k]}${SNAP_LABEL[k]}</li>`).join('')}</ul>
       <p class="mhint">La cota sale recta en X, Y o Z (hacia donde más te moviste), como el Orto de Rhino. Con <kbd>Shift</kbd> apretado sale inclinada, de punto a punto (por ejemplo, una diagonal). Si hay esquinas muy juntas, acercate con la rueda antes de marcar.</p>
       ${cotasCompartidas() ? '<p class="mhint">📌 Las cotas de este plano quedan guardadas y las ven todos los que ven la obra. <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace la última (también para todos).</p>' : ''}
-      <p class="mhint">En la pestaña <b>Cotas</b>: click para elegir (<kbd>Ctrl</kbd> suma, <kbd>Shift</kbd> varias seguidas), <kbd>Supr</kbd> borra, ojito oculta. <b>Doble click en el número</b> cambia la etiqueta (<b>R</b> Rafix, <b>M</b> Minifix). Para <b>correr</b> una cota, agarrá su número y arrastralo.</p>
+      <p class="mhint">En la pestaña <b>Cotas</b>: click para elegir (<kbd>Ctrl</kbd> suma, <kbd>Shift</kbd> varias seguidas), <kbd>Supr</kbd> borra, ojito oculta. En el dibujo, <kbd>Shift</kbd>+<kbd>Ctrl</kbd> y arrastrar un recuadro elige solo cotas (como con las piezas: hacia la derecha las que quedan adentro, hacia la izquierda las que toca). <b>Doble click en el número</b> cambia la etiqueta (<b>R</b> Rafix, <b>M</b> Minifix). Para <b>correr</b> una cota, agarrá su número y arrastralo.</p>
     </div>` : ''}
     <p class="mmini">${cotas.length ? `${cotas.length} ${cotas.length === 1 ? 'cota' : 'cotas'} · están en la pestaña <b>Cotas</b> de abajo` : 'Todavía no hay cotas.'}</p>`;
 }
@@ -4384,12 +4425,12 @@ function moveModDrag(e) {
     const edges = [dr.box0.min[a] + d[a], dr.box0.max[a] + d[a]];
     const lines = [];
     dr.others.forEach((o) => lines.push(o.min[a], o.max[a]));
-    if (a === 'y') lines.push(0);   // pared
+    if (a === 'y' && !model.plano) lines.push(0);   // pared (en un plano de la obra no se sabe dónde está)
     for (const L of lines) for (const s of edges) { const k = L - s; if (Math.abs(k) < Math.abs(best)) best = k; }
-    if (a === 'z') { const k = -(dr.minZ0 + d.z); if (Math.abs(k) < Math.abs(best)) best = k; }   // piso
+    if (a === 'z') { const k = pisoZ() - (dr.minZ0 + d.z); if (Math.abs(k) < Math.abs(best)) best = k; }   // piso
     if (Math.abs(best) <= IMAN) d[a] += best;
   }
-  if (dr.minZ0 + d.z < 0) d.z = -dr.minZ0;   // nunca por debajo del piso
+  if (dr.minZ0 + d.z < pisoZ()) d.z = pisoZ() - dr.minZ0;   // nunca por debajo del piso
   dr.units.forEach((u, k) => { const o = dr.orig[k]; u.group.position.set(o.x + d.x, o.y + d.y, o.z + d.z); u.group.updateMatrixWorld(true); });
   dr.moved = dr.moved || !!(d.x || d.y || d.z);
   tipEl.hidden = true;
@@ -4442,7 +4483,7 @@ function setSelPos(which, value) {
   else if (which === 'h') {
     key = 'z'; d = value - b.min.z;
     const minZ = Math.min(...us.map((u) => u.group.position.z));
-    if (minZ + d < 0) d = -minZ;   // nunca por debajo del piso
+    if (minZ + d < pisoZ()) d = pisoZ() - minZ;   // nunca por debajo del piso
   } else { key = 'y'; d = -value - b.max.y; }
   if (Math.abs(d) < 0.5) { renderCard(); return; }
   const lbl = { x: 'desde la izquierda', h: 'altura', w: 'distancia a la pared' }[which];
@@ -5247,6 +5288,42 @@ function abrirModelo(m, opciones = {}) {
   showModel(mod);
   return true;
 }
+/* Cerebrus: "Mover módulos" en un PLANO de la obra (el básico o el final de Rhino), SOLO PARA MIRAR (Coco, 02/12, Camino B).
+   Cerebrus lo prende solo para los jefes. Arma un módulo por mueble (_mueble_grupo / _placard_grupo / grupo de Rhino;
+   una pieza sin mueble se mueve sola): el grupo va en la esquina atrás-izquierda-abajo del mueble y la pieza queda
+   corrida adentro, así el dibujo no cambia. No se guarda nada: al cerrar o abrir otro plano vuelve como estaba. */
+function permitirMover() {
+  if (!model || !model.pieces || !model.pieces.length) return false;
+  if (!hayModulos()) {
+    const porMueble = new Map(), modulos = [];
+    for (const p of model.pieces) {
+      let u = p.mueble ? porMueble.get(p.mueble) : null;
+      if (!u) {
+        u = { name: p.mueble || p.name, cat: '', ref: null, medidas: '', info: '', k: modulos.length, pieces: [], group: new THREE.Group() };
+        modulos.push(u); if (p.mueble) porMueble.set(p.mueble, u);
+      }
+      u.pieces.push(p); p.mod = u.k;
+    }
+    let piso = Infinity;
+    for (const u of modulos) {
+      const b = new THREE.Box3();
+      for (const p of u.pieces) { p.mesh.geometry.computeBoundingBox(); b.union(p.mesh.geometry.boundingBox); }
+      const o = new THREE.Vector3(b.min.x, b.max.y, b.min.z);
+      piso = Math.min(piso, b.min.z);
+      modelRoot.add(u.group); u.group.position.copy(o);
+      for (const p of u.pieces) { u.group.add(p.mesh); p.mesh.position.sub(o); }
+      u.group.updateMatrixWorld(true);
+    }
+    model.modulos = modulos; model.plano = true; model.pisoZ = Number.isFinite(piso) ? piso : 0;
+    resetHistory();
+  }
+  model.cb = { ...(model.cb || {}), mover: true };
+  $('#ens-tools').hidden = !puedeMover();
+  $('#btn-reacomodar').hidden = !model.cb.posicionesAutomaticas;
+  if (typeof cbBarraAbajo === 'function') try { cbBarraAbajo(); } catch (e) { /* nada */ }
+  requestRender();
+  return true;
+}
 // Cerebrus: al cerrar Iris desde Cerebrus, soltar lo que esté a medio hacer
 function soltarTodo() {
   if (modDrag) endModDrag();
@@ -5257,7 +5334,7 @@ function soltarTodo() {
   tipEl.hidden = true; setHover(null);
 }
 window.__visor = { conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
-  abrirModelo, soltarTodo };   // Cerebrus: abrirModelo, soltarTodo
+  abrirModelo, soltarTodo, permitirMover };   // Cerebrus: abrirModelo, soltarTodo, permitirMover
 
 /* ---------------------------------------------------------------------
    Arranque

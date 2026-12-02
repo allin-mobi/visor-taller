@@ -311,6 +311,14 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .toast.error { background: var(--danger-soft); color: var(--danger-ink); border: 1px solid currentColor; }
 /* Cerebrus: con la barra de comandos abajo (compu), el aviso sale arriba del dibujo para no taparla (Coco, 26/11) */
 .cb-abajo .toast { bottom: auto; top: 64px; }
+/* Cerebrus: abrir puertas y cajones */
+.abrir-chip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 6px 6px 6px 12px; border-radius: 999px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 14px rgb(0 0 0 / .18); font-size: 13px; }
+.abrir-chip #abrir-chip-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.abrir-chip button { border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 999px; padding: 4px 10px; font: inherit; cursor: pointer; white-space: nowrap; }
+.abrir-chip button:hover { border-color: var(--accent); }
+.abrir-chip #abrir-salir { padding: 2px 9px; font-size: 16px; line-height: 1; }
+.cb-abajo .abrir-chip { top: 58px; }   /* debajo de "Mover módulos" */
+.stage.abriendo canvas { cursor: pointer; }
 
 /* ---------- medir (cotas) ---------- */
 #btn-measure[aria-pressed="true"] { background: var(--measure); border-color: var(--measure); color: var(--measure-ink); }
@@ -817,6 +825,11 @@ div.note-hint { text-align: right; margin-top: 4px; }
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.8 16 16 2.8 21.2 8 8 21.2Z"/><path d="m7 12 1.8 1.8M10 9l1.3 1.3M13 6l1.8 1.8"/></svg>
           <span id="btn-measure-lbl" class="tl">Medir</span>
         </button>
+        <!-- Cerebrus (02/12): abrir y cerrar puertas y cajones tocándolos -->
+        <button class="tool" type="button" id="btn-abrir" aria-pressed="false" hidden title="Abrir y cerrar puertas y cajones tocándolos (tecla A). Shift + tocar = todo el mueble.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V3h9v18"/><path d="M14 5.5 19.5 3.5v15.5L14 21"/><circle cx="16.6" cy="12" r=".9" fill="currentColor"/></svg>
+          <span class="tl">Abrir</span>
+        </button>
         <!-- lupita: abre una cajita para buscar piezas (la misma búsqueda que la lista del panel) -->
         <button class="tool" type="button" id="btn-search" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="search-pop" title="Buscar piezas por nombre, capa, mueble o nota">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
@@ -846,6 +859,7 @@ div.note-hint { text-align: right; margin-top: 4px; }
       <div class="notice" id="notice" hidden role="status"><p id="notice-text"></p><button type="button" id="notice-x" aria-label="Cerrar aviso">×</button></div>
       <div class="scale-note" id="scale-note" hidden><i></i>Cuadrícula de 10&nbsp;cm</div>
       <div class="labels" id="labels"></div>
+      <div class="abrir-chip" id="abrir-chip" hidden role="status"><span id="abrir-chip-txt"></span><button type="button" id="abrir-mano" hidden title="Pasar la bisagra de esta puerta al otro costado (solo en pantalla)">⇄ Cambiar mano</button><button type="button" id="abrir-cerrar-todo">Cerrar todo</button><button type="button" id="abrir-salir" aria-label="Dejar de abrir">×</button></div>
       <div class="pick-rect" id="pick-rect" hidden></div>
       <div class="sel-rect" id="sel-rect" hidden><span></span></div>
       <div class="pick-bar" id="pick-bar" hidden role="status">
@@ -1637,7 +1651,7 @@ function sampleModel() {
 /* ---------------------------------------------------------------------
    Mostrar un modelo
    --------------------------------------------------------------------- */
-const HIDDEN_KEYS = /(_params|_origen)$/i;
+const HIDDEN_KEYS = /(_params|_origen|_abre|_cajon|_bisagra)$/i;   // Cerebrus: _abre y _cajon son para Abrir
 const KEY_LABELS = { _mueble_grupo: 'Mueble', _mueble_tipo: 'Tipo de mueble', _placard_grupo: 'Placard' };
 function shade(rgb) {
   // colores muy oscuros se aclaran un poco para que se vean las aristas
@@ -1654,6 +1668,7 @@ function clearModel() {
   modDrag = null; moveMode = false;
   $('#btn-move').setAttribute('aria-pressed', 'false'); stageEl.classList.remove('moving');
   clearCotas();
+  setAbrir(false); moviles = []; ultimoMovil = null; if (abrirAnim) { cancelAnimationFrame(abrirAnim); abrirAnim = 0; }   // Cerebrus
   notes = []; noteEdit = null; pieceNotes.clear();
   labelsEl.querySelectorAll('.note-pin').forEach((e) => e.remove());
   setMeasure(false);
@@ -1752,6 +1767,7 @@ function showModel(m) {
   loadNotes(m);
   applyVisibility();
   refreshSelection();
+  prepararAbrir();   // Cerebrus: puertas y cajones que se abren
   setView('persp');
 }
 
@@ -2718,7 +2734,7 @@ canvas.addEventListener('pointerup', (e) => {
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
   down = null;
   if (moved > 6) return;
-  if (e.pointerType === 'touch' && !measuring) {   // midiendo, dos toques seguidos son dos puntos
+  if (e.pointerType === 'touch' && !measuring && !abrirMode) {   // midiendo, dos toques seguidos son dos puntos (Cerebrus: abriendo, también)
     const now = performance.now();
     if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
       lastTap = null; lastDoubleTap = now;
@@ -2729,6 +2745,7 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (measuring) { measureClick(e.clientX, e.clientY, e.shiftKey); return; }
   if (soloCotas(e)) return;   // Cerebrus: Shift+Ctrl es solo para las cotas
+  if (abrirMode) { const q = pickAt(e.clientX, e.clientY); if (q && q.movil) { tocarMovil(q, e.shiftKey); return; } }   // Cerebrus: abrir / cerrar
   const p = pickAt(e.clientX, e.clientY);
   const add = e.ctrlKey || e.metaKey || e.shiftKey;
   if (p) selectPieces([p.i], add ? 'toggle' : 'replace');
@@ -2746,6 +2763,7 @@ function doubleTapAt(x, y) {
 canvas.addEventListener('dblclick', (e) => {
   if (performance.now() - lastDoubleTap < 600) return;   // ya lo resolvió el doble toque de abajo
   if (measuring || printPick) return;
+  if (abrirMode && pickAt(e.clientX, e.clientY)?.movil) return;   // Cerebrus: abriendo, dos clicks = abrir y cerrar
   const p = pickAt(e.clientX, e.clientY);
   if (p && moveMode && puedeMover()) { const u = model.modulos[p.mod]; pickUnits([u]); fitSphere(sphereOf(u.pieces.filter((q) => q.mesh.visible))); }   // Cerebrus
   else if (p) { selectPieces([p.i]); fitSphere(sphereOf([p])); } else fitAll();
@@ -2769,7 +2787,9 @@ canvas.addEventListener('pointermove', (e) => {
     if (p) {
       const r = stageEl.getBoundingClientRect();
       const u = moveMode && puedeMover() ? model.modulos[p.mod] : null;   // Cerebrus: moviendo, el cartelito es del módulo
-      tipEl.innerHTML = u ? `<b>${esc(u.name)}</b><span>${esc(u.medidas || '')}</span>`
+      const mv = abrirMode ? p.movil : null;   // Cerebrus: abriendo, el cartelito dice qué hace el toque
+      tipEl.innerHTML = mv ? `<b>${mv.obj ? 'Cerrar' : 'Abrir'} ${esc(mv.que)}</b><span>${esc(p.name)}${p.mueble ? ' · ' + esc(p.mueble) : ''}</span>`
+        : u ? `<b>${esc(u.name)}</b><span>${esc(u.medidas || '')}</span>`
         : `<b>${esc(p.name)}</b><span>${p.dims.map(mm).join(' × ')}</span>` + (pieceNotes.get(p.i) || []).map(noteTipLine).join('');
       showTipAt(ev.clientX - r.left, ev.clientY - r.top);
     } else tipEl.hidden = true;
@@ -3945,6 +3965,7 @@ $('#btn-redo').addEventListener('click', redo);
 function setMeasure(on) {
   if (on && !model) return;
   if (on && moveMode) setMoveMode(false);   // Cerebrus
+  if (on && abrirMode) setAbrir(false);   // Cerebrus
   measuring = on; pendingA = null;
   if (on && boxMode) setBoxMode(false);
   hideTemp(); showSnap(null);
@@ -4377,7 +4398,7 @@ function savePositions() {
 function setMoveMode(on) {
   on = !!(on && puedeMover());
   if (on === moveMode) return;
-  if (on) { if (measuring) setMeasure(false); if (boxMode) setBoxMode(false); if (printPick) endPrintPick(); }
+  if (on) { if (measuring) setMeasure(false); if (boxMode) setBoxMode(false); if (printPick) endPrintPick(); if (abrirMode) setAbrir(false); }
   if (modDrag) cancelModDrag();
   moveMode = on;
   $('#btn-move').setAttribute('aria-pressed', String(on));
@@ -4540,10 +4561,12 @@ document.addEventListener('keydown', (e) => {
     else if (boxDrag) { endBox(); down = null; } else if (measuring && pendingA) cancelPending(); else if (measuring) setMeasure(false);
     else if (sel.size) clearSelection();
     else if (moveMode) setMoveMode(false);
+    else if (abrirMode) setAbrir(false);   // Cerebrus
     else if (model.cb && model.cb.cerrar) model.cb.cerrar();
     else clearSelection();
   }
   else if (k === 'g' && puedeMover()) setMoveMode(!moveMode);   // Cerebrus
+  else if (k === 'a' && moviles.length) setAbrir(!abrirMode);   // Cerebrus: abrir puertas y cajones
   else if (k === 'r' && puedeMover()) rotateSel(e.shiftKey ? 90 : -90);   // Cerebrus
   else if (measuring && (k === 'delete' || k === 'backspace')) { if (cotas.length) deleteCota(cotas.length - 1); }
   else if (k === 'h' || k === 'delete') hideSelected();
@@ -4563,6 +4586,10 @@ document.addEventListener('keyup', (e) => {
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 $('#btn-fit').addEventListener('click', fitAll);
 $('#btn-measure').addEventListener('click', () => setMeasure(!measuring));
+$('#btn-abrir').addEventListener('click', () => setAbrir(!abrirMode));   // Cerebrus
+$('#abrir-cerrar-todo').addEventListener('click', () => cerrarTodo());
+$('#abrir-mano').addEventListener('click', () => cambiarMano());
+$('#abrir-salir').addEventListener('click', () => setAbrir(false));
 $('#btn-showall').addEventListener('click', showAll);
 $('#btn-rotate').addEventListener('click', () => {
   modelRoot.rotation.x = modelRoot.rotation.x ? 0 : Math.PI / 2;
@@ -4863,7 +4890,7 @@ function planoBytes(name, withState, withNotes) {
   modelRoot.updateMatrixWorld(true);
   for (const p of m.pieces) {
     P.set(p.positions, ov);
-    const mw = hayModulos() ? p.mesh.matrixWorld : modelRoot.matrixWorld;   // Cerebrus: piezas dentro de su módulo → a coordenadas de la obra
+    const mw = hayModulos() ? matrizCerrada(p) : modelRoot.matrixWorld;   // Cerebrus: piezas dentro de su módulo → a coordenadas de la obra (puertas cerradas)
     if (rot || hayModulos()) for (let j = ov; j < ov + p.positions.length; j += 3) {
       _v.set(P[j], P[j + 1], P[j + 2]).applyMatrix4(mw); P[j] = _v.x; P[j + 1] = _v.y; P[j + 2] = _v.z;
     }
@@ -5288,6 +5315,223 @@ function abrirModelo(m, opciones = {}) {
   showModel(mod);
   return true;
 }
+/* ---------------------------------------------------------------------
+   Cerebrus: ABRIR puertas y cajones (Coco, 02/12, Camino A: solo la acción, sin herrajes dibujados).
+   Con "Abrir" prendido (tecla A), tocar una puerta la abre o la cierra (gira sobre su bisagra), tocar un
+   cajón (el frente o su caja) lo saca o lo entra, una alacena con pistón levanta la puerta y una corrediza
+   se corre sobre la de al lado. Shift + tocar = todo el mueble.
+   Cómo abre cada cosa lo dicen las etiquetas del script Nova (_abre = izq | der | arriba | abajo | no en la
+   puerta, _cajon = n en el frente y en su caja); sin etiquetas se deduce por el NOMBRE (PTA = puerta,
+   FTE = frente de cajón, LAT/FF/FDO CAJ = caja) y la forma: la bisagra va del lado que da al costado del
+   mueble (dos puertas: cada una a su lado; esquinero: del lado del CIEGO, bisagra pilastra); empate = mano
+   derecha (bisagra a la derecha). "⇄ Cambiar mano" pasa la bisagra de la última puerta tocada al otro costado.
+   Solo cambia cómo se ve: no se guarda, y al mandar el plano va cerrado.
+   --------------------------------------------------------------------- */
+var abrirMode = false, moviles = [], abrirAnim = 0;   // (ultimoMovil: más abajo)
+const RE_PUERTA = /^PTA\b/i, RE_FRENTE = /^FTE\b/i, RE_CAJA = /^(LAT CAJ|FF CAJ|FDO CAJ|CAJON PISO)\b|^(LAT|FF)$/i,RE_NO_CUERPO = /^(LATE|ZOC|PTA|FTE)\b/i;
+const _abQ = new THREE.Quaternion(), _abO = new THREE.Vector3(), _abT = new THREE.Vector3(), _abM = new THREE.Matrix4();
+const etiqueta = (p, k) => { const r = (p.userText || []).find(([kk]) => String(kk).toLowerCase() === k); return r ? String(r[1]).trim().toLowerCase() : ''; };
+function cajaDe(p) {   // caja envolvente de la pieza, en las coordenadas de su dibujo
+  if (p._bb) return p._bb;
+  const a = p.positions, mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < a.length; i += 3) for (let k = 0; k < 3; k++) { const v = a[i + k]; if (v < mn[k]) mn[k] = v; if (v > mx[k]) mx[k] = v; }
+  return (p._bb = { mn, mx, c: [0, 1, 2].map((k) => (mn[k] + mx[k]) / 2), d: [0, 1, 2].map((k) => mx[k] - mn[k]) });
+}
+function unirCajas(ps) {
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const p of ps) { const b = cajaDe(p); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], b.mn[k]); mx[k] = Math.max(mx[k], b.mx[k]); } }
+  return ps.length ? { mn, mx, c: [0, 1, 2].map((k) => (mn[k] + mx[k]) / 2) } : null;
+}
+const solapa = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+// placa vertical (puerta / frente): eje fino, eje del ancho y hacia dónde mira (afuera del mueble)
+function placaDe(p, cuerpo, U) {
+  const b = cajaDe(p);
+  const ta = b.d[0] < b.d[1] ? 0 : 1, wa = 1 - ta;
+  if (!(b.d[ta] <= 45 * U && b.d[wa] >= 60 * U && b.d[2] >= 60 * U)) return null;   // no es una placa parada (o el mueble está girado en diagonal)
+  let s = -1;   // sin cuerpo: el frente mira a −Y (como dibuja el script)
+  if (cuerpo) { const dd = b.c[ta] - cuerpo.c[ta]; if (Math.abs(dd) > U) s = Math.sign(dd); }
+  const n = new THREE.Vector3(); n.setComponent(ta, s);
+  const r = new THREE.Vector3().crossVectors(n.clone().negate(), new THREE.Vector3(0, 0, 1));   // la derecha, mirando el mueble de frente
+  return { b, ta, wa, s, n, r };
+}
+function prepararAbrir() {
+  moviles = [];
+  if (!model) return;
+  const U = 1 / (model.toMM || 1);
+  const porMueble = new Map();
+  const clave = (p) => (model.modulos && model.modulos.length) ? 'm' + p.mod : (p.mueble || '#' + p.i);
+  for (const p of model.pieces) { p.movil = null; const k = clave(p); if (!porMueble.has(k)) porMueble.set(k, []); porMueble.get(k).push(p); }
+  for (const ps of porMueble.values()) {
+    const cuerpo = unirCajas(ps.filter((p) => !RE_NO_CUERPO.test(p.name) && !(RE_CAJA.test(p.name) && /CAJ|CAJON/i.test(p.name))));
+    // ── puertas ──
+    const puertas = ps.map((p) => (RE_PUERTA.test(p.name) ? { p, g: placaDe(p, cuerpo, U) } : null)).filter((x) => x && x.g);
+    for (const { p, g } of puertas) {
+      const abre = etiqueta(p, '_abre');
+      if (/^(no|fija)/.test(abre)) continue;
+      const { b, ta, wa, n, r } = g;
+      // corrediza: otra puerta del mueble le pisa el ancho, a otra profundidad
+      let vecina = null, mejor = 10 * U;
+      if (!abre) for (const o of puertas) {
+        if (o.p === p) continue;
+        const ob = o.g.b, sw = solapa(b.mn[wa], b.mx[wa], ob.mn[wa], ob.mx[wa]), sz = solapa(b.mn[2], b.mx[2], ob.mn[2], ob.mx[2]);
+        if (o.g.wa === wa && sw > mejor && sz > 0.5 * Math.min(b.d[2], ob.d[2]) && Math.abs(ob.c[ta] - b.c[ta]) > 5 * U) { mejor = sw; vecina = o; }
+      }
+      if (vecina) {
+        const vec = new THREE.Vector3(); vec.setComponent(wa, vecina.g.b.c[wa] - b.c[wa]);
+        const mv = { tipo: 'corre', que: 'puerta', pieces: [p], vec, t: 0, obj: 0 };
+        moviles.push(mv); p.movil = mv; continue;
+      }
+      // de qué lado va la bisagra (Coco, 02/12): la etiqueta del script manda; si no, al lado de otra puerta va del otro
+      // lado; en el esquinero, del lado del CIEGO (bisagra pilastra); si no, del lado que da al costado; empate = mano derecha
+      const izqDe = (bb) => (r.getComponent(wa) > 0 ? bb.mn[wa] : -bb.mx[wa]), derDe = (bb) => (r.getComponent(wa) > 0 ? bb.mx[wa] : -bb.mn[wa]);
+      const ciego = ps.find((q) => /^CIEGO\b/i.test(q.name));
+      const ladoCiego = ciego ? ((cajaDe(ciego).c[wa] - b.c[wa]) * r.getComponent(wa) > 0 ? 'der' : 'izq') : '';
+      let lado = /^izq/.test(abre) ? 'izq' : /^der/.test(abre) ? 'der' : /^(arr|pist)/.test(abre) ? 'arriba' : /^aba/.test(abre) ? 'abajo' : '';
+      if (!lado) {
+        for (const o of puertas) {   // al lado de otra puerta (misma altura): la bisagra va del otro lado
+          if (o.p === p || o.g.wa !== wa) continue;
+          const ob = o.g.b; if (solapa(b.mn[2], b.mx[2], ob.mn[2], ob.mx[2]) < 0.5 * Math.min(b.d[2], ob.d[2])) continue;
+          if (derDe(ob) <= izqDe(b) + 5 * U) lado = 'der'; else if (izqDe(ob) >= derDe(b) - 5 * U) lado = 'izq';
+        }
+        if (!lado && ladoCiego) lado = ladoCiego;
+        if (!lado && cuerpo) {
+          const gi = izqDe(b) - izqDe(cuerpo), gd = derDe(cuerpo) - derDe(b);
+          if (Math.abs(gi - gd) > 20 * U) lado = gi < gd ? 'izq' : 'der';
+        }
+        if (!lado) lado = 'der';
+      }
+      const mv = { tipo: 'gira', que: 'puerta', pieces: [p], g, lado, ladoCiego, t: 0, obj: 0 };
+      armarGiro(mv);
+      moviles.push(mv); p.movil = mv;
+    }
+    // ── cajones: el frente + su caja ──
+    const frentes = ps.map((p) => (RE_FRENTE.test(p.name) ? { p, g: placaDe(p, cuerpo, U), caja: [] } : null)).filter((x) => x && x.g);
+    if (!frentes.length) continue;
+    const porEtq = new Map(frentes.filter((x) => etiqueta(x.p, '_cajon')).map((x) => [etiqueta(x.p, '_cajon'), x]));
+    for (const q of ps) {
+      if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || !RE_CAJA.test(q.name)) continue;
+      const e = etiqueta(q, '_cajon');
+      if (e && porEtq.has(e)) { porEtq.get(e).caja.push(q); continue; }
+      const qb = cajaDe(q);
+      let elegido = null, dist = Infinity;
+      for (const x of frentes) {
+        const { b, ta, wa, s } = x.g;
+        if (qb.d[2] > b.d[2] + 40 * U) continue;   // más alta que el frente: es del mueble
+        if (qb.c[2] < b.mn[2] - 40 * U || qb.c[2] > b.mx[2] + 10 * U) continue;
+        if (qb.mn[wa] < b.mn[wa] - 30 * U || qb.mx[wa] > b.mx[wa] + 30 * U) continue;
+        if ((qb.c[ta] - b.c[ta]) * s >= 0) continue;   // tiene que estar detrás del frente
+        const dz = Math.abs(qb.c[2] - b.c[2]); if (dz < dist) { dist = dz; elegido = x; }
+      }
+      if (elegido) elegido.caja.push(q);
+    }
+    for (const x of frentes) {
+      const { b, ta, n } = x.g;
+      let fondo = 0;
+      for (const q of x.caja) { const qb = cajaDe(q); fondo = Math.max(fondo, Math.abs((n.getComponent(ta) > 0 ? qb.mn[ta] : qb.mx[ta]) - b.c[ta])); }
+      const prof = cuerpo ? cuerpo.mx[ta] - cuerpo.mn[ta] : 500 * U;
+      const sale = fondo > 50 * U ? fondo * 0.8 : Math.min(450 * U, prof * 0.6);
+      const mv = { tipo: 'sale', que: x.caja.length ? 'cajón' : 'frente', pieces: [x.p, ...x.caja], vec: n.clone().multiplyScalar(sale), t: 0, obj: 0 };
+      moviles.push(mv); for (const q of mv.pieces) q.movil = mv;
+    }
+  }
+  $('#btn-abrir').hidden = !moviles.length;
+  if (!moviles.length && abrirMode) setAbrir(false);
+}
+// eje y ángulo de una puerta según el lado de la bisagra (también al cambiar la mano)
+function armarGiro(mv) {
+  const { b, ta, n, r } = mv.g, lado = mv.lado;
+  const f = lado === 'izq' ? r.clone() : lado === 'der' ? r.clone().negate() : new THREE.Vector3(0, 0, lado === 'arriba' ? -1 : 1);   // del eje hacia el canto libre
+  const pivot = new THREE.Vector3(...b.c);
+  for (let k = 0; k < 3; k++) { const fk = f.getComponent(k); if (fk > 0.5) pivot.setComponent(k, b.mn[k]); else if (fk < -0.5) pivot.setComponent(k, b.mx[k]); }
+  pivot.setComponent(ta, n.getComponent(ta) > 0 ? b.mn[ta] : b.mx[ta]);   // la cara de atrás de la puerta
+  mv.pivot = pivot;
+  mv.axis = new THREE.Vector3().crossVectors(f, n).normalize();
+  mv.pilastra = !!mv.ladoCiego && mv.ladoCiego === lado;   // esquinero: bisagra pilastra en el ciego, la puerta queda a 90° del ciego
+  mv.ang = THREE.MathUtils.degToRad(lado === 'arriba' || lado === 'abajo' ? 85 : mv.pilastra ? 90 : 100);
+  mv.que = lado === 'arriba' ? 'puerta (pistón)' : lado === 'abajo' ? 'puerta (abre para abajo)' : 'puerta · ' + (mv.pilastra ? 'bisagra pilastra · ' : '') + (lado === 'der' ? 'mano derecha' : 'mano izquierda');
+}
+// "⇄ Cambiar mano": la última puerta tocada pasa la bisagra al otro costado (solo en pantalla)
+var ultimoMovil = null;
+function cambiarMano() {
+  const mv = ultimoMovil;
+  if (!mv || mv.tipo !== 'gira' || !(mv.lado === 'izq' || mv.lado === 'der')) return;
+  mv.lado = mv.lado === 'izq' ? 'der' : 'izq';
+  armarGiro(mv);
+  if (mv.obj) { mv.t = 0; ponerMovil(mv); animarMoviles(); } else ponerMovil(mv);
+  requestRender(); pintarAbrirChip();
+}
+function ponerMovil(mv) {
+  const t = mv.t, e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  _abQ.identity(); _abO.set(0, 0, 0);
+  if (mv.axis) { _abQ.setFromAxisAngle(mv.axis, mv.ang * e); _abO.copy(mv.pivot).sub(_abT.copy(mv.pivot).applyQuaternion(_abQ)); }
+  else _abO.copy(mv.vec).multiplyScalar(e);
+  for (const p of mv.pieces) {
+    if (!p._abBase) p._abBase = p.mesh.position.clone();
+    p.mesh.quaternion.copy(_abQ);
+    p.mesh.position.copy(p._abBase).add(_abO);
+    p.mesh.updateMatrixWorld(true);
+  }
+}
+// la pieza como si estuviera cerrada (para mandar el plano)
+function matrizCerrada(p) {
+  if (!p.movil || !p.movil.t || !p._abBase) return p.mesh.matrixWorld;
+  return _abM.makeTranslation(p._abBase.x, p._abBase.y, p._abBase.z).premultiply(p.mesh.parent.matrixWorld);
+}
+function animarMoviles() {
+  if (abrirAnim) return;
+  let antes = performance.now();
+  const paso = (ahora) => {
+    const dt = Math.min(0.2, (ahora - antes) / 1000); antes = ahora;
+    let sigue = false;
+    for (const mv of moviles) {
+      if (mv.t === mv.obj) continue;
+      const d = mv.obj - mv.t, st = dt / 0.45;
+      mv.t = Math.abs(d) <= st ? mv.obj : mv.t + Math.sign(d) * st;
+      ponerMovil(mv);
+      if (mv.t !== mv.obj) sigue = true;
+    }
+    requestRender();
+    abrirAnim = sigue ? requestAnimationFrame(paso) : 0;
+  };
+  abrirAnim = requestAnimationFrame(paso);
+}
+function tocarMovil(p, todoElMueble) {
+  const mv = p.movil; if (!mv) return;
+  let cuales = [mv];
+  if (todoElMueble) {
+    const k = (model.modulos && model.modulos.length) ? p.mod : p.mueble;
+    cuales = moviles.filter((m) => m.pieces.some((q) => ((model.modulos && model.modulos.length) ? q.mod : q.mueble) === k));
+  }
+  const abrir = todoElMueble ? cuales.some((m) => !m.obj) : !mv.obj;
+  for (const m of cuales) m.obj = abrir ? 1 : 0;
+  ultimoMovil = mv;
+  animarMoviles(); pintarAbrirChip();
+  tipEl.hidden = true;
+}
+function cerrarTodo() { for (const m of moviles) m.obj = 0; animarMoviles(); pintarAbrirChip(); }
+function pintarAbrirChip() {
+  const chip = $('#abrir-chip'); if (!chip) return;
+  chip.hidden = !abrirMode;
+  if (!abrirMode) return;
+  const abiertos = moviles.filter((m) => m.obj).length;
+  const um = ultimoMovil && moviles.includes(ultimoMovil) && ultimoMovil.tipo === 'gira' && (ultimoMovil.lado === 'izq' || ultimoMovil.lado === 'der') ? ultimoMovil : null;
+  $('#abrir-chip-txt').textContent = um ? um.que.charAt(0).toUpperCase() + um.que.slice(1)
+    : abiertos ? `${abiertos} abiert${abiertos === 1 ? 'o' : 'os'} · tocá para cerrar` : 'Tocá una puerta o un cajón para abrirlo';
+  $('#abrir-mano').hidden = !um;
+  $('#abrir-cerrar-todo').hidden = !abiertos;
+}
+function setAbrir(on) {
+  on = !!(on && model && moviles.length);
+  if (on === abrirMode) { pintarAbrirChip(); return; }
+  if (on) { if (measuring) setMeasure(false); if (moveMode) setMoveMode(false); if (boxMode) setBoxMode(false); if (printPick) endPrintPick(); }
+  abrirMode = on;
+  $('#btn-abrir').setAttribute('aria-pressed', String(on));
+  stageEl.classList.toggle('abriendo', on);
+  setHover(null); tipEl.hidden = true;
+  if (on) lowerSheet();
+  pintarAbrirChip();
+}
+
 /* Cerebrus: "Mover módulos" en un PLANO de la obra (el básico o el final de Rhino), SOLO PARA MIRAR (Coco, 02/12, Camino B).
    Cerebrus lo prende solo para los jefes. Arma un módulo por mueble (_mueble_grupo / _placard_grupo / grupo de Rhino;
    una pieza sin mueble se mueve sola): el grupo va en la esquina atrás-izquierda-abajo del mueble y la pieza queda
@@ -5311,7 +5555,7 @@ function permitirMover() {
       const o = new THREE.Vector3(b.min.x, b.max.y, b.min.z);
       piso = Math.min(piso, b.min.z);
       modelRoot.add(u.group); u.group.position.copy(o);
-      for (const p of u.pieces) { u.group.add(p.mesh); p.mesh.position.sub(o); }
+      for (const p of u.pieces) { u.group.add(p.mesh); p.mesh.position.sub(o); if (p._abBase) p._abBase.sub(o); }   // Cerebrus: también la posición "cerrada"
       u.group.updateMatrixWorld(true);
     }
     model.modulos = modulos; model.plano = true; model.pisoZ = Number.isFinite(piso) ? piso : 0;
@@ -5334,7 +5578,7 @@ function soltarTodo() {
   tipEl.hidden = true; setHover(null);
 }
 window.__visor = { conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
-  abrirModelo, soltarTodo, permitirMover };   // Cerebrus: abrirModelo, soltarTodo, permitirMover
+  abrirModelo, soltarTodo, permitirMover, get moviles() { return moviles; }, setAbrir, tocarMovil, cerrarTodo, cambiarMano };   // Cerebrus: abrirModelo, soltarTodo, permitirMover · Abrir puertas y cajones
 
 /* ---------------------------------------------------------------------
    Arranque

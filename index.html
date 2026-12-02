@@ -289,7 +289,7 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .crow { cursor: pointer; user-select: none; -webkit-user-select: none; }
 .crow.sel { background: rgb(245 197 24 / .2); }
 .crow.sel .ctag { background: #f5c518; color: #1a1a1a; }
-#sel-rect.cotas { border-color: #f5c518 !important; background: rgb(245 197 24 / .12) !important; }   /* Cerebrus: recuadro de cotas */
+#sel-rect.de-cotas { border-color: #f5c518 !important; background: rgb(245 197 24 / .12) !important; }   /* Cerebrus: recuadro de cotas (no "cotas": esa clase es la lista vieja, con alto máximo) */
 .cotas-sel-acc { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: rgb(245 197 24 / .14); border: 1px solid rgb(245 197 24 / .5); font-size: 13px; }
 .cotas-sel-acc[hidden] { display: none; }
 .cotas-sel-acc b { margin-right: auto; white-space: nowrap; }
@@ -2797,10 +2797,10 @@ function updateBox(e) {
   Object.assign(selRectEl.style, { left: boxDrag.rect.x + 'px', top: boxDrag.rect.y + 'px', width: boxDrag.rect.w + 'px', height: boxDrag.rect.h + 'px' });
   selRectEl.classList.toggle('crossing', crossing);
   selRectEl.firstElementChild.textContent = deCotas ? (crossing ? 'Cotas que toca' : 'Cotas que quedan adentro') : crossing ? 'Todo lo que toca' : 'Lo que queda adentro';
-  selRectEl.classList.toggle('cotas', deCotas);
+  selRectEl.classList.toggle('de-cotas', deCotas);
   selRectEl.hidden = false;
 }
-function endBox() { boxDrag = null; selRectEl.hidden = true; selRectEl.classList.remove('cotas'); }
+function endBox() { boxDrag = null; selRectEl.hidden = true; selRectEl.classList.remove('de-cotas'); }
 function finishBox(e) {
   const { rect, crossing, deCotas } = boxDrag;
   endBox();

@@ -5321,10 +5321,12 @@ function abrirModelo(m, opciones = {}) {
    cajón (el frente o su caja) lo saca o lo entra, una alacena con pistón levanta la puerta y una corrediza
    se corre sobre la de al lado. Shift + tocar = todo el mueble.
    Cómo abre cada cosa lo dicen las etiquetas del script Nova (_abre = izq | der | arriba | abajo | no en la
-   puerta, _cajon = n en el frente y en su caja); sin etiquetas se deduce por el NOMBRE (PTA = puerta,
-   FTE = frente de cajón, LAT/FF/FDO CAJ = caja) y la forma: la bisagra va del lado que da al costado del
-   mueble (dos puertas: cada una a su lado; esquinero: del lado del CIEGO, bisagra pilastra); empate = mano
-   derecha (bisagra a la derecha). "⇄ Cambiar mano" pasa la bisagra de la última puerta tocada al otro costado.
+   puerta); sin etiqueta se deduce por el NOMBRE (PTA = puerta, FTE = frente de cajón) y la FORMA (Coco, 02/12,
+   probado en planos finales con muebles copiados y girados): afuera = el lado sin material detrás; el cajón
+   arrastra todo lo que tiene detrás y adentro de su ancho (caja, piso, contrafrente) sin llegar al fondo del
+   mueble; la bisagra: junto a otra puerta, del otro lado (aunque haya un lateral o un interno en el medio);
+   esquinero: del lado del CIEGO, bisagra pilastra; si no, del lado que da al costado; empate = mano derecha
+   (bisagra a la derecha). "⇄ Cambiar mano" pasa la bisagra de la última puerta tocada al otro costado.
    Solo cambia cómo se ve: no se guarda, y al mandar el plano va cerrado.
    --------------------------------------------------------------------- */
 var abrirMode = false, moviles = [], abrirAnim = 0;   // (ultimoMovil: más abajo)
@@ -5343,60 +5345,125 @@ function unirCajas(ps) {
   return ps.length ? { mn, mx, c: [0, 1, 2].map((k) => (mn[k] + mx[k]) / 2) } : null;
 }
 const solapa = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-// placa vertical (puerta / frente): eje fino, eje del ancho y hacia dónde mira (afuera del mueble)
-function placaDe(p, cuerpo, U) {
+// placa vertical (puerta / frente): eje fino y eje del ancho (hacia dónde mira lo decide ladoAfuera)
+function placaDe(p, U) {
   const b = cajaDe(p);
   const ta = b.d[0] < b.d[1] ? 0 : 1, wa = 1 - ta;
   if (!(b.d[ta] <= 45 * U && b.d[wa] >= 60 * U && b.d[2] >= 60 * U)) return null;   // no es una placa parada (o el mueble está girado en diagonal)
-  let s = -1;   // sin cuerpo: el frente mira a −Y (como dibuja el script)
-  if (cuerpo) { const dd = b.c[ta] - cuerpo.c[ta]; if (Math.abs(dd) > U) s = Math.sign(dd); }
-  const n = new THREE.Vector3(); n.setComponent(ta, s);
-  const r = new THREE.Vector3().crossVectors(n.clone().negate(), new THREE.Vector3(0, 0, 1));   // la derecha, mirando el mueble de frente
-  return { b, ta, wa, s, n, r };
+  return { b, ta, wa };
+}
+// cuánto material hay en la "rebanada" de 10 a 600 mm detrás de un lado de la placa (Coco, 02/12): el lado lleno es el
+// mueble, el vacío es afuera. Mira la FORMA, no el nombre del grupo (en los planos finales los muebles copiados
+// comparten grupo y el centro del grupo engaña)
+function rebanada(g, s, pool, U, desde = 10, hasta = 600) {
+  const { b, ta, wa } = g;
+  const t0 = s > 0 ? b.mx[ta] + desde * U : b.mn[ta] - hasta * U, t1 = s > 0 ? b.mx[ta] + hasta * U : b.mn[ta] - desde * U;
+  const w0 = b.mn[wa] + 5 * U, w1 = b.mx[wa] - 5 * U, z0 = b.mn[2] + 5 * U, z1 = b.mx[2] - 5 * U;
+  let vol = 0;
+  for (const q of pool) {
+    const qb = cajaDe(q);
+    const v = solapa(t0, t1, qb.mn[ta], qb.mx[ta]) * solapa(w0, w1, qb.mn[wa], qb.mx[wa]) * solapa(z0, z1, qb.mn[2], qb.mx[2]);
+    if (v > 0) vol += v;
+  }
+  return vol;
+}
+function ladoAfuera(g, pool, cuerpo, U) {
+  const vMas = rebanada(g, 1, pool, U), vMenos = rebanada(g, -1, pool, U);
+  const minimo = 1000 * U * U * U;   // un cubito de 10 mm: menos que eso es "nada"
+  if (Math.abs(vMas - vMenos) > minimo) return vMas < vMenos ? 1 : -1;
+  if (cuerpo) { const dd = g.b.c[g.ta] - cuerpo.c[g.ta]; if (Math.abs(dd) > U) return Math.sign(dd); }
+  return -1;   // como dibuja el script: el frente mira a −Y
 }
 function prepararAbrir() {
   moviles = [];
   if (!model) return;
   const U = 1 / (model.toMM || 1);
-  const porMueble = new Map();
-  const clave = (p) => (model.modulos && model.modulos.length) ? 'm' + p.mod : (p.mueble || '#' + p.i);
-  for (const p of model.pieces) { p.movil = null; const k = clave(p); if (!porMueble.has(k)) porMueble.set(k, []); porMueble.get(k).push(p); }
-  for (const ps of porMueble.values()) {
-    const cuerpo = unirCajas(ps.filter((p) => !RE_NO_CUERPO.test(p.name) && !(RE_CAJA.test(p.name) && /CAJ|CAJON/i.test(p.name))));
+  // "marco" = piezas dibujadas en las mismas coordenadas: cada módulo del Cotizator es uno; un plano de Rhino, todo junto
+  const marcos = new Map();
+  const conMod = !!(model.modulos && model.modulos.length);
+  for (const p of model.pieces) { p.movil = null; const k = conMod ? 'm' + p.mod : '*'; if (!marcos.has(k)) marcos.set(k, []); marcos.get(k).push(p); }
+  for (const [mk, todo] of marcos) {
+    // centro del grupo (solo para desempatar)
+    const porGrupo = new Map();
+    for (const p of todo) { const k = conMod ? mk : (p.mueble || '#' + p.i); if (!porGrupo.has(k)) porGrupo.set(k, []); porGrupo.get(k).push(p); }
+    const cuerpoDe = new Map();
+    for (const [k, ps] of porGrupo) cuerpoDe.set(k, unirCajas(ps.filter((p) => !RE_NO_CUERPO.test(p.name) && !(RE_CAJA.test(p.name) && /CAJ|CAJON/i.test(p.name)))));
+    const grupoDe = (p) => (conMod ? mk : (p.mueble || '#' + p.i));
+    const placa = (p) => {
+      const g = placaDe(p, U); if (!g) return null;
+      const s = ladoAfuera(g, todo.filter((q) => q !== p), cuerpoDe.get(grupoDe(p)), U);
+      g.s = s; g.n = new THREE.Vector3(); g.n.setComponent(g.ta, s);
+      g.r = new THREE.Vector3().crossVectors(g.n.clone().negate(), new THREE.Vector3(0, 0, 1));   // la derecha, mirando el mueble de frente
+      g.cara = s > 0 ? g.b.mx[g.ta] : g.b.mn[g.ta];   // la cara de afuera
+      return g;
+    };
+    const mismoPlano = (a, c, tol) => a.ta === c.ta && a.s === c.s && Math.abs(a.cara - c.cara) <= tol * U;
     // ── puertas ──
-    const puertas = ps.map((p) => (RE_PUERTA.test(p.name) ? { p, g: placaDe(p, cuerpo, U) } : null)).filter((x) => x && x.g);
+    const puertas = todo.map((p) => (RE_PUERTA.test(p.name) ? { p, g: placa(p) } : null)).filter((x) => x && x.g);
     for (const { p, g } of puertas) {
       const abre = etiqueta(p, '_abre');
       if (/^(no|fija)/.test(abre)) continue;
-      const { b, ta, wa, n, r } = g;
-      // corrediza: otra puerta del mueble le pisa el ancho, a otra profundidad
+      const { b, ta, wa, r } = g;
+      const altoJunto = (ob) => solapa(b.mn[2], b.mx[2], ob.mn[2], ob.mx[2]) >= 0.5 * Math.min(b.d[2], ob.d[2]);
+      // corrediza: otra puerta, paralela y pegada (a menos de 80 mm de profundidad), le pisa el ancho
       let vecina = null, mejor = 10 * U;
       if (!abre) for (const o of puertas) {
-        if (o.p === p) continue;
-        const ob = o.g.b, sw = solapa(b.mn[wa], b.mx[wa], ob.mn[wa], ob.mx[wa]), sz = solapa(b.mn[2], b.mx[2], ob.mn[2], ob.mx[2]);
-        if (o.g.wa === wa && sw > mejor && sz > 0.5 * Math.min(b.d[2], ob.d[2]) && Math.abs(ob.c[ta] - b.c[ta]) > 5 * U) { mejor = sw; vecina = o; }
+        if (o.p === p || o.g.ta !== ta) continue;
+        const ob = o.g.b, sw = solapa(b.mn[wa], b.mx[wa], ob.mn[wa], ob.mx[wa]), dt = Math.abs(ob.c[ta] - b.c[ta]);
+        if (sw > mejor && altoJunto(ob) && dt > 5 * U && dt < 80 * U) { mejor = sw; vecina = o; }
       }
       if (vecina) {
         const vec = new THREE.Vector3(); vec.setComponent(wa, vecina.g.b.c[wa] - b.c[wa]);
-        const mv = { tipo: 'corre', que: 'puerta', pieces: [p], vec, t: 0, obj: 0 };
+        const mv = { tipo: 'corre', que: 'puerta', pieces: [p], g, vec, t: 0, obj: 0 };
         moviles.push(mv); p.movil = mv; continue;
       }
-      // de qué lado va la bisagra (Coco, 02/12): la etiqueta del script manda; si no, al lado de otra puerta va del otro
-      // lado; en el esquinero, del lado del CIEGO (bisagra pilastra); si no, del lado que da al costado; empate = mano derecha
+      // de qué lado va la bisagra (Coco, 02/12): la etiqueta del script manda; si no, junto a otra puerta (misma altura,
+      // mismo frente, a menos de 30 mm) va del otro lado, aunque haya un lateral o un interno en el medio; en el
+      // esquinero, del lado del CIEGO (bisagra pilastra); si no, del lado que da al costado; empate = mano derecha
       const izqDe = (bb) => (r.getComponent(wa) > 0 ? bb.mn[wa] : -bb.mx[wa]), derDe = (bb) => (r.getComponent(wa) > 0 ? bb.mx[wa] : -bb.mn[wa]);
-      const ciego = ps.find((q) => /^CIEGO\b/i.test(q.name));
-      const ladoCiego = ciego ? ((cajaDe(ciego).c[wa] - b.c[wa]) * r.getComponent(wa) > 0 ? 'der' : 'izq') : '';
+      let ladoCiego = '';
+      for (const q of todo) {
+        if (!/^CIEGO\b/i.test(q.name)) continue;
+        const qb = cajaDe(q);
+        if (!altoJunto(qb) || solapa(b.mn[wa] - 80 * U, b.mx[wa] + 80 * U, qb.mn[wa], qb.mx[wa]) <= 0 || Math.abs(qb.c[ta] - b.c[ta]) > 120 * U) continue;
+        ladoCiego = (qb.c[wa] - b.c[wa]) * r.getComponent(wa) > 0 ? 'der' : 'izq'; break;
+      }
       let lado = /^izq/.test(abre) ? 'izq' : /^der/.test(abre) ? 'der' : /^(arr|pist)/.test(abre) ? 'arriba' : /^aba/.test(abre) ? 'abajo' : '';
-      if (!lado) {
-        for (const o of puertas) {   // al lado de otra puerta (misma altura): la bisagra va del otro lado
-          if (o.p === p || o.g.wa !== wa) continue;
-          const ob = o.g.b; if (solapa(b.mn[2], b.mx[2], ob.mn[2], ob.mx[2]) < 0.5 * Math.min(b.d[2], ob.d[2])) continue;
-          if (derDe(ob) <= izqDe(b) + 5 * U) lado = 'der'; else if (izqDe(ob) >= derDe(b) - 5 * U) lado = 'izq';
+      // entre dos puertas pegadas, ¿es el límite entre dos muebles? Detrás de la junta hay DOS laterales (≥ 30 mm de
+      // tabla vertical); un interno o un divisor es una sola (18 mm): esas dos puertas son un par del mismo mueble
+      const entreMuebles = (ob) => {
+        const gc = (Math.max(b.mn[wa], ob.mn[wa]) + Math.min(b.mx[wa], ob.mx[wa])) / 2, w0 = gc - 30 * U, w1 = gc + 30 * U;
+        const z0 = Math.max(b.mn[2], ob.mn[2]), z1 = Math.min(b.mx[2], ob.mx[2]);
+        const t0 = g.s > 0 ? b.mn[ta] - 700 * U : b.mx[ta] + 1 * U, t1 = g.s > 0 ? b.mn[ta] - 1 * U : b.mx[ta] + 700 * U;
+        const tramos = [];
+        for (const q of todo) {
+          if (RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) continue;
+          const qb = cajaDe(q);
+          if (qb.d[wa] > 25 * U || solapa(t0, t1, qb.mn[ta], qb.mx[ta]) <= 0 || solapa(z0, z1, qb.mn[2], qb.mx[2]) < 0.5 * (z1 - z0)) continue;
+          const a0 = Math.max(w0, qb.mn[wa]), a1 = Math.min(w1, qb.mx[wa]); if (a1 > a0) tramos.push([a0, a1]);
         }
+        tramos.sort((x, y) => x[0] - y[0]);
+        let largo = 0, fin = -Infinity;
+        for (const [a0, a1] of tramos) { const d0 = Math.max(a0, fin); if (a1 > d0) largo += a1 - d0; fin = Math.max(fin, a1); }
+        return largo >= 30 * U;
+      };
+      if (!lado) {
+        let hayIzq = false, hayDer = false;
+        for (const o of puertas) {   // la puerta de al lado, del mismo mueble
+          if (o.p === p || !mismoPlano(g, o.g, 30)) continue;
+          const ob = o.g.b; if (!altoJunto(ob)) continue;
+          const gapI = izqDe(b) - derDe(ob), gapD = izqDe(ob) - derDe(b);
+          if (gapI >= -5 * U && gapI <= 30 * U && !entreMuebles(ob)) hayIzq = true;
+          if (gapD >= -5 * U && gapD <= 30 * U && !entreMuebles(ob)) hayDer = true;
+        }
+        if (hayIzq !== hayDer) lado = hayIzq ? 'der' : 'izq';
         if (!lado && ladoCiego) lado = ladoCiego;
-        if (!lado && cuerpo) {
-          const gi = izqDe(b) - izqDe(cuerpo), gd = derDe(cuerpo) - derDe(b);
-          if (Math.abs(gi - gd) > 20 * U) lado = gi < gd ? 'izq' : 'der';
+        if (!lado) {   // el mueble que tiene detrás: la bisagra del lado que da al costado
+          const t0 = g.s > 0 ? b.mn[ta] - 700 * U : b.mx[ta] + 10 * U, t1 = g.s > 0 ? b.mn[ta] - 10 * U : b.mx[ta] + 700 * U;
+          const atras = todo.filter((q) => { if (q === p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) return false; const qb = cajaDe(q);
+            return solapa(t0, t1, qb.mn[ta], qb.mx[ta]) > 0 && solapa(b.mn[wa], b.mx[wa], qb.mn[wa], qb.mx[wa]) > 0 && solapa(b.mn[2], b.mx[2], qb.mn[2], qb.mx[2]) > 0; });
+          const cuerpo = unirCajas(atras);
+          if (cuerpo) { const gi = izqDe(b) - izqDe(cuerpo), gd = derDe(cuerpo) - derDe(b); if (Math.abs(gi - gd) > 20 * U) lado = gi < gd ? 'izq' : 'der'; }
         }
         if (!lado) lado = 'der';
       }
@@ -5404,34 +5471,62 @@ function prepararAbrir() {
       armarGiro(mv);
       moviles.push(mv); p.movil = mv;
     }
-    // ── cajones: el frente + su caja ──
-    const frentes = ps.map((p) => (RE_FRENTE.test(p.name) ? { p, g: placaDe(p, cuerpo, U), caja: [] } : null)).filter((x) => x && x.g);
-    if (!frentes.length) continue;
-    const porEtq = new Map(frentes.filter((x) => etiqueta(x.p, '_cajon')).map((x) => [etiqueta(x.p, '_cajon'), x]));
-    for (const q of ps) {
-      if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || !RE_CAJA.test(q.name)) continue;
-      const e = etiqueta(q, '_cajon');
-      if (e && porEtq.has(e)) { porEtq.get(e).caja.push(q); continue; }
-      const qb = cajaDe(q);
-      let elegido = null, dist = Infinity;
-      for (const x of frentes) {
+    // ── cajones: el frente + TODO lo que tiene detrás y adentro (caja, piso, contrafrente, separadores…), se llame como se llame ──
+    const frentes = todo.map((p) => (RE_FRENTE.test(p.name) ? { p, g: placa(p), caja: [] } : null)).filter((x) => x && x.g);
+    if (frentes.length) {
+      for (const x of frentes) {   // hasta dónde llega el mueble detrás del frente (el fondo)
         const { b, ta, wa, s } = x.g;
-        if (qb.d[2] > b.d[2] + 40 * U) continue;   // más alta que el frente: es del mueble
-        if (qb.c[2] < b.mn[2] - 40 * U || qb.c[2] > b.mx[2] + 10 * U) continue;
-        if (qb.mn[wa] < b.mn[wa] - 30 * U || qb.mx[wa] > b.mx[wa] + 30 * U) continue;
-        if ((qb.c[ta] - b.c[ta]) * s >= 0) continue;   // tiene que estar detrás del frente
-        const dz = Math.abs(qb.c[2] - b.c[2]); if (dz < dist) { dist = dz; elegido = x; }
+        x.atras = s > 0 ? b.mn[ta] : b.mx[ta];   // la cara de atrás del frente
+        x.dir = -s;   // hacia adentro
+        let fondo = 0;
+        for (const q of todo) {
+          if (q === x.p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) continue;
+          const qb = cajaDe(q);
+          if (solapa(b.mn[wa], b.mx[wa], qb.mn[wa], qb.mx[wa]) <= 0 || solapa(b.mn[2], b.mx[2], qb.mn[2], qb.mx[2]) <= 0) continue;
+          if (qb.mn[wa] >= b.mn[wa] + 8 * U && qb.mx[wa] <= b.mx[wa] - 8 * U) continue;   // lo angosto puede ser la caja: el fondo lo da el mueble
+          const cerca = x.dir > 0 ? qb.mn[ta] - x.atras : x.atras - qb.mx[ta], lejos = x.dir > 0 ? qb.mx[ta] - x.atras : x.atras - qb.mn[ta];
+          if (cerca < -700 * U || cerca > 40 * U) continue;   // solo el mueble de este cajón (lo que arranca pegado al frente o lo rodea), no el de atrás
+          fondo = Math.max(fondo, Math.min(lejos, 800 * U));
+        }
+        x.fondo = fondo;
       }
-      if (elegido) elegido.caja.push(q);
+      for (const q of todo) {
+        if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || /^(LATE|ZOC)\b/i.test(q.name)) continue;
+        const qb = cajaDe(q);
+        let elegido = null, dist = Infinity;
+        for (const x of frentes) {
+          const { b, ta, wa } = x.g;
+          if (qb.mn[wa] < b.mn[wa] + 8 * U || qb.mx[wa] > b.mx[wa] - 8 * U) continue;   // más ancha: es del mueble (laterales, piso…)
+          if (qb.mn[2] < b.mn[2] - 40 * U || qb.mx[2] > b.mx[2] + 40 * U || qb.d[2] > b.d[2] + 40 * U) continue;   // se sale del alto del cajón
+          const cerca = x.dir > 0 ? qb.mn[ta] - x.atras : x.atras - qb.mx[ta], lejos = x.dir > 0 ? qb.mx[ta] - x.atras : x.atras - qb.mn[ta];
+          if (cerca < -3 * U || lejos > 700 * U) continue;   // tiene que estar detrás del frente
+          if (x.fondo && lejos > x.fondo - 10 * U) continue;   // llega hasta el fondo del mueble: es del mueble
+          const dz = Math.abs(qb.c[2] - b.c[2]); if (dz < dist) { dist = dz; elegido = x; }
+        }
+        if (elegido) elegido.caja.push(q);
+      }
+      for (const x of frentes) {
+        const { ta, n } = x.g;
+        let hondo = 0;
+        for (const q of x.caja) { const qb = cajaDe(q); hondo = Math.max(hondo, x.dir > 0 ? qb.mx[ta] - x.atras : x.atras - qb.mn[ta]); }
+        const prof = x.fondo || 500 * U;
+        const sale = hondo > 50 * U ? hondo * 0.8 : Math.min(450 * U, prof * 0.6);
+        const mv = { tipo: 'sale', que: x.caja.length ? 'cajón' : 'frente', pieces: [x.p, ...x.caja], g: x.g, vec: n.clone().multiplyScalar(sale), t: 0, obj: 0 };
+        moviles.push(mv); for (const q of mv.pieces) q.movil = mv;
+      }
     }
-    for (const x of frentes) {
-      const { b, ta, n } = x.g;
-      let fondo = 0;
-      for (const q of x.caja) { const qb = cajaDe(q); fondo = Math.max(fondo, Math.abs((n.getComponent(ta) > 0 ? qb.mn[ta] : qb.mx[ta]) - b.c[ta])); }
-      const prof = cuerpo ? cuerpo.mx[ta] - cuerpo.mn[ta] : 500 * U;
-      const sale = fondo > 50 * U ? fondo * 0.8 : Math.min(450 * U, prof * 0.6);
-      const mv = { tipo: 'sale', que: x.caja.length ? 'cajón' : 'frente', pieces: [x.p, ...x.caja], vec: n.clone().multiplyScalar(sale), t: 0, obj: 0 };
-      moviles.push(mv); for (const q of mv.pieces) q.movil = mv;
+    // Shift = todo el mueble: mismo grupo, mismo frente y pegado (los muebles copiados comparten grupo: solo el grupo no alcanza)
+    const deMarco = moviles.filter((m) => !m.marco);
+    for (const m of deMarco) { m.marco = mk; m.grupo = grupoDe(m.pieces[0]); }
+    const R = 40 * U;
+    const toca = (a, c) => a.grupo === c.grupo && mismoPlano(a.g, c.g, 30) && a.g.b.mn[a.g.wa] - R <= c.g.b.mx[c.g.wa] && c.g.b.mn[c.g.wa] - R <= a.g.b.mx[a.g.wa]
+      && a.g.b.mn[2] - R <= c.g.b.mx[2] && c.g.b.mn[2] - R <= a.g.b.mx[2];
+    let id = 0;
+    for (const m of deMarco) {
+      if (m.mueble != null) continue;
+      m.mueble = mk + '/' + id; const cola = [m];
+      while (cola.length) { const a = cola.pop(); for (const c of deMarco) if (c.mueble == null && toca(a, c)) { c.mueble = m.mueble; cola.push(c); } }
+      id++;
     }
   }
   $('#btn-abrir').hidden = !moviles.length;
@@ -5498,10 +5593,7 @@ function animarMoviles() {
 function tocarMovil(p, todoElMueble) {
   const mv = p.movil; if (!mv) return;
   let cuales = [mv];
-  if (todoElMueble) {
-    const k = (model.modulos && model.modulos.length) ? p.mod : p.mueble;
-    cuales = moviles.filter((m) => m.pieces.some((q) => ((model.modulos && model.modulos.length) ? q.mod : q.mueble) === k));
-  }
+  if (todoElMueble) cuales = moviles.filter((m) => m.mueble === mv.mueble);
   const abrir = todoElMueble ? cuales.some((m) => !m.obj) : !mv.obj;
   for (const m of cuales) m.obj = abrir ? 1 : 0;
   ultimoMovil = mv;

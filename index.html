@@ -896,6 +896,7 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
         <!-- celular: con este botón prendido, arrastrar un dedo dibuja el recuadro de selección (→ adentro · ← toca) -->
         <button class="tool box-toggle" type="button" id="btn-boxsel" aria-pressed="false" title="Elegir piezas con un recuadro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="14" height="11.5" rx="1" stroke-dasharray="3 2.6"/><path d="m12.5 12 8 2.8-3.4 1.3-1.3 3.4Z" fill="currentColor"/></svg></button>
         <button class="tool" type="button" id="btn-print" title="Imprimir una parte del dibujo (Ctrl+P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>Imprimir</button><!--local-->
+        <button class="tool" type="button" id="btn-taller" title="Planos de taller: una hoja por mueble con cotas, despiece y herrajes, para imprimir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 8v8M7 16h10M17 13v3M10 8h7"/></svg><span class="tl">Planos de taller</span></button><!-- Cerebrus (02/12) -->
         <!-- Cerebrus: qué piezas se ven (Puertas / Fondos / Alacenas) y ubicar los módulos de la cocina del presupuesto -->
         <div class="seg filt-seg" id="filt-seg" role="group" aria-label="Qué piezas se ven" hidden>
           <button type="button" data-filt="puertas" aria-pressed="true" title="Mostrar u ocultar las puertas y los frentes de cajón, para ver adentro">Puertas</button>
@@ -4175,7 +4176,7 @@ cbAnotar.type = 'button'; cbAnotar.id = 'cb-anotar'; cbAnotar.className = 'tool 
 cbAnotar.title = 'Anotar: con una pieza elegida, sobre esa pieza; sin nada elegido, con foto y voz (o general de la obra)';
 cbAnotar.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4Z"/></svg>+ Anotar';
 const cbArriba = document.createElement('div'); cbArriba.id = 'cb-arriba'; cbArriba.className = 'cb-arriba';
-const cbAlMas = ['#btn-search', '#btn-foto-nota', '#btn-print'].map((s) => $(s)).filter(Boolean);
+const cbAlMas = ['#btn-search', '#btn-foto-nota', '#btn-print', '#btn-taller'].map((s) => $(s)).filter(Boolean);
 const cbAlArriba = ['#ens-tools', '#btn-rotate', '#btn-showall'].map((s) => $(s)).filter(Boolean);
 const cbMovidos = [...cbAlMas, ...cbAlArriba].map((el) => { const home = document.createComment(' lugar de ' + el.id + ' '); el.before(home); return { el, home }; });
 function cbCerrarMas() { cbMasPop.hidden = true; cbMasBtn.setAttribute('aria-expanded', 'false'); delete cbMas.dataset.abierto; }
@@ -5910,7 +5911,461 @@ function soltarTodo() {
   setMoveMode(false);
   tipEl.hidden = true; setHover(null);
 }
-window.__visor = { conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
+/* ---------------------------------------------------------------------
+   Cerebrus (02/12, Coco): PLANOS DE TALLER. Del plano (final de Rhino o el básico del presupuesto) arma una hoja
+   A4 apaisada POR MUEBLE: vista de frente y corte lateral ACOTADOS solos, el despiece (lo que hay dibujado:
+   nombre, medida, capa = material), los herrajes que se deducen del dibujo (bisagras por alto de puerta,
+   correderas por largo de la caja, patas, colgadores) y las notas abiertas de ese mueble. Solo pantalla e
+   imprimir / PDF: no guarda nada ni toca el plano. En la compu (en el celular no aparece).
+   Mueble = piezas con el mismo código al final del nombre ("LAT B2", "FTE B2" → B2) que se tocan entre sí
+   (dos muebles copiados con el mismo nombre quedan separados). Hacia dónde mira: lo que ya sabe "Abrir" de sus
+   puertas y frentes; si no tiene, del lado contrario al fondo.
+   --------------------------------------------------------------------- */
+const TP_TIPOS = { al_abierta: 'Alacena abierta', al_microondas: 'Alacena microondas', al_puerta: 'Alacena', bm_2_cajones: 'Cajonera 2 cajones',
+  bm_3_cajones: 'Cajonera 3 cajones', bm_esquinero: 'Bajo mesada esquinero', bm_horno: 'Bajo mesada horno', bm_puerta: 'Bajo mesada puertas',
+  bm_tacho: 'Bajo mesada tacho', col_completa: 'Columna', col_horno_2c: 'Columna combinada 2 cajones', col_horno_3c: 'Columna combinada 3 cajones',
+  col_partida: 'Columna partida' };
+const TP_FUERA = /^(paredes?|piso|techo|ventanas?|mesadas?|banquinas?|led|artef)/i;   // capas que no son muebles
+const TP_CODIGO = /^[A-ZÑ]{1,4}\d{1,3}[A-Z]?$/i;
+const TP_ORDEN = [/^LAT\b/i, /^(PISO|BASE)\b/i, /^(TP|TECH|TECHO)\b/i, /^(TRAV|EBA)\b/i, /^EST\b/i, /^(DIV|INT|DIVISOR)\b/i, /^CIEGO\b/i, /^FDO\b(?!.*CAJ)/i,
+  /^ZOC\b/i, /^LATE\b/i, /^COLG\b/i, /^PTA\b/i, /^FTE\b/i, /^FTIN\b/i, /CAJ|CAJON/i];
+const tp = { op: { frente: true, corte: true, interior: true, cotas: true, despiece: true, herrajes: true, notas: true }, muebles: [], actual: 0, fuera: new Set(), titulo: '' };
+const tpCapa = (p) => (model.layers[p.layer] && model.layers[p.layer].name) || '';
+const tpN = (v) => String(Math.round(v));
+function tpCaja(p) { const b = cajaDe(p), k = model.toMM || 1; return { mn: b.mn.map((v) => v * k), mx: b.mx.map((v) => v * k) }; }
+
+function tpArmarMuebles() {
+  const out = [];
+  if (hayModulos() && !model.plano) {   // plano básico del presupuesto: cada módulo es un mueble
+    model.modulos.forEach((u, k) => {
+      const ps = u.pieces.filter((p) => !TP_FUERA.test(tpCapa(p)));
+      if (ps.length) out.push({ id: 'm' + k, codigo: u.name || 'Módulo ' + (k + 1), tipo: u.medidas || '', grupo: u.cat === 'alta' ? 'Alacenas' : 'Módulos', pieces: ps });
+    });
+  } else {
+    const porCod = new Map();
+    for (const p of model.pieces) {
+      if (TP_FUERA.test(tpCapa(p))) continue;
+      const t = String(p.name || '').trim().split(/\s+/), ult = t[t.length - 1];
+      if (t.length < 2 || !TP_CODIGO.test(ult)) continue;
+      const cod = ult.toUpperCase();
+      if (!porCod.has(cod)) porCod.set(cod, []);
+      porCod.get(cod).push(p);
+    }
+    for (const [cod, ps] of porCod) {
+      const bs = ps.map(tpCaja), padre = ps.map((_, i) => i);
+      const raiz = (i) => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
+      for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+        const a = bs[i], b = bs[j];
+        if ([0, 1, 2].every((k) => a.mn[k] <= b.mx[k] + 3 && b.mn[k] <= a.mx[k] + 3)) padre[raiz(i)] = raiz(j);
+      }
+      const grupos = new Map();
+      ps.forEach((p, i) => { const r = raiz(i); if (!grupos.has(r)) grupos.set(r, []); grupos.get(r).push(p); });
+      const lista = [...grupos.values()].filter((g) => g.length >= 2).sort((a, b) => b.length - a.length);
+      const gr = /^AI?\d/.test(cod) ? 'Alacenas' : /^B/.test(cod) ? 'Bajo mesada' : /^C/.test(cod) ? 'Columnas' : 'Otros';
+      lista.forEach((g, i) => out.push({ id: cod + '#' + i, codigo: cod + (lista.length > 1 ? ' (' + (i + 1) + ')' : ''), grupo: gr, pieces: g }));
+    }
+  }
+  const GR = ['Bajo mesada', 'Alacenas', 'Columnas', 'Módulos', 'Otros'];
+  const num = (s) => +((String(s).match(/\d+/) || [0])[0]);
+  out.sort((a, b) => GR.indexOf(a.grupo) - GR.indexOf(b.grupo) || String(a.codigo).replace(/\d.*/, '').localeCompare(String(b.codigo).replace(/\d.*/, '')) || num(a.codigo) - num(b.codigo) || String(a.codigo).localeCompare(String(b.codigo)));
+  for (const m of out) tpPrepararMueble(m);
+  return out;
+}
+
+function tpPrepararMueble(m) {
+  const ps = m.pieces, bs = new Map(ps.map((p) => [p, tpCaja(p)]));
+  if (!m.tipo) {   // lo que tiene (puertas y cajones): la etiqueta _mueble_tipo de un grupo copiado y cambiado en Rhino engaña
+    const mvs = [...new Set(ps.map((p) => p.movil).filter((mv) => mv && ps.includes(mv.pieces[0])))];
+    const nP = mvs.filter((mv) => mv.tipo !== 'sale').length, nC = mvs.filter((mv) => mv.tipo === 'sale' && mv.pieces.length > 1).length;
+    const partes = [nP ? nP + (nP === 1 ? ' puerta' : ' puertas') : '', nC ? nC + (nC === 1 ? ' cajón' : ' cajones') : ''].filter(Boolean);
+    if (partes.length) m.tipo = partes.join(' · ');
+    else {
+      const c = {};
+      for (const p of ps) { const v = (p.userText || []).find(([k]) => k === '_mueble_tipo'); if (v) c[v[1]] = (c[v[1]] || 0) + 1; }
+      const t = (Object.entries(c).sort((a, b) => b[1] - a[1])[0] || [''])[0];
+      m.tipo = /abiert/.test(t) ? 'abierto' : TP_TIPOS[t] || (t ? t.replace(/_/g, ' ') : '');
+    }
+  }
+  // hacia dónde mira: las puertas y frentes (lo que calculó "Abrir"); si no hay, del lado contrario al fondo
+  const votos = new Map();
+  for (const p of ps) { const mv = p.movil; if (mv && mv.g && mv.pieces[0] === p) { const k = mv.g.ta + ':' + mv.g.s; votos.set(k, (votos.get(k) || 0) + 1); } }
+  let ta = 1, s = -1;
+  const mejor = [...votos].sort((a, b) => b[1] - a[1])[0];
+  if (mejor) [ta, s] = mejor[0].split(':').map(Number);
+  else {
+    const area = (b) => Math.max((b.mx[0] - b.mn[0]) * (b.mx[2] - b.mn[2]), (b.mx[1] - b.mn[1]) * (b.mx[2] - b.mn[2]));
+    const fdo = ps.filter((p) => /^FDO\b/i.test(p.name) && !/CAJ/i.test(p.name)).sort((a, b) => area(bs.get(b)) - area(bs.get(a)))[0];
+    if (fdo) {
+      const b = bs.get(fdo), cm = [0, 1].map((k) => (Math.min(...ps.map((p) => bs.get(p).mn[k])) + Math.max(...ps.map((p) => bs.get(p).mx[k]))) / 2);
+      ta = b.mx[0] - b.mn[0] < b.mx[1] - b.mn[1] ? 0 : 1;
+      s = Math.sign(cm[ta] - (b.mn[ta] + b.mx[ta]) / 2) || -1;
+    }
+  }
+  const wa = 1 - ta, rs = ta === 1 ? -s : s;
+  // coordenadas del mueble: u = de izquierda a derecha mirándolo de frente · v = altura · d = hacia el frente
+  const raw = new Map(ps.map((p) => {
+    const b = bs.get(p);
+    return [p, { u0: rs > 0 ? b.mn[wa] : -b.mx[wa], u1: rs > 0 ? b.mx[wa] : -b.mn[wa], v0: b.mn[2], v1: b.mx[2], d0: s > 0 ? b.mn[ta] : -b.mx[ta], d1: s > 0 ? b.mx[ta] : -b.mn[ta] }];
+  }));
+  const mn = (k) => Math.min(...[...raw.values()].map((r) => r[k]));
+  const U0 = mn('u0'), V0 = mn('v0'), D0 = mn('d0');
+  m.r = new Map();
+  for (const [p, r] of raw) m.r.set(p, { u0: r.u0 - U0, u1: r.u1 - U0, v0: r.v0 - V0, v1: r.v1 - V0, d0: r.d0 - D0, d1: r.d1 - D0 });
+  const rr = [...m.r.values()];
+  m.W = Math.max(...rr.map((r) => r.u1)); m.H = Math.max(...rr.map((r) => r.v1)); m.P = Math.max(...rr.map((r) => r.d1));
+  const zoc = ps.filter((p) => /^ZOC\b/i.test(p.name));
+  m.zoc = zoc.length ? Math.max(...zoc.map((p) => m.r.get(p).v1)) : 0;
+}
+
+const tpEsFrente = (p) => /^(PTA|FTE|FTIN)\b/i.test(p.name);
+const tpOrden = (n) => { const i = TP_ORDEN.findIndex((re) => re.test(n)); return i < 0 ? 99 : i; };
+function tpDespiece(m) {
+  const filas = new Map();
+  for (const p of m.pieces) {
+    const d = (p.dims || []).map((v) => Math.round(v)), mat = tpCapa(p);
+    const k = p.name + '|' + d.join('x') + '|' + mat;
+    const f = filas.get(k);
+    if (f) f.n++; else filas.set(k, { nombre: p.name, d, mat, n: 1 });
+  }
+  return [...filas.values()].sort((a, b) => tpOrden(a.nombre) - tpOrden(b.nombre) || a.nombre.localeCompare(b.nombre) || b.d[0] - a.d[0] || b.d[1] - a.d[1]);
+}
+function tpHerrajes(m) {
+  const out = [], add = (t, n) => { const e = out.find((x) => x.t === t); if (e) e.n += n; else out.push({ t, n }); };
+  const vistos = new Set();
+  for (const p of m.pieces) {
+    const mv = p.movil;
+    if (!mv || vistos.has(mv) || !m.r.has(mv.pieces[0])) continue;
+    vistos.add(mv);
+    const r = m.r.get(mv.pieces[0]);
+    if (mv.tipo === 'gira') {
+      const alto = mv.lado === 'arriba' || mv.lado === 'abajo' ? r.u1 - r.u0 : r.v1 - r.v0;   // bisagras por alto de puerta (regla del taller)
+      add(mv.pilastra ? 'Bisagra pilastra' : 'Bisagra', alto <= 900 ? 2 : alto <= 1600 ? 3 : alto <= 2100 ? 4 : 5);
+      if (mv.lado === 'arriba') add('Pistón', 2);
+    } else if (mv.tipo === 'corre') add('Puerta corrediza (riel)', 1);
+    else if (mv.tipo === 'sale' && mv.pieces.length > 1) {
+      let d0 = Infinity, d1 = -Infinity;
+      for (const q of mv.pieces.slice(1)) { const b = m.r.get(q); if (b && !/^(FTE|FTIN)\b/i.test(q.name)) { d0 = Math.min(d0, b.d0); d1 = Math.max(d1, b.d1); } }
+      const largo = d1 > d0 ? Math.floor((d1 - d0 + 10) / 50) * 50 : 0;
+      add(largo ? 'Corredera ' + largo : 'Corredera', 1);
+    }
+  }
+  if (m.zoc) add('Pata regulable', m.W > 1200 ? 6 : 4);
+  if (m.pieces.some((p) => /^COLG\b/i.test(p.name))) add('Colgador de alacena', 2);
+  return out;
+}
+function tpNotas(m) {
+  const idx = new Set(m.pieces.map((p) => p.i));
+  return notes.filter((n) => !n.done && (n.pieces || []).some((i) => idx.has(i))).sort((a, b) => (a.n || 0) - (b.n || 0));
+}
+
+// ── dibujo (todo en mm de la hoja: A4 apaisada sin márgenes = 277 × 190) ──
+const TP_COTA = '#c2410c';
+function tpHojaSVG(m, nro, total) {
+  const op = tp.op, cotas = op.cotas;
+  const W = m.W, H = m.H, P = m.P;
+  const ESC = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200];
+  const vistas = (op.frente ? 1 : 0) + (op.corte ? 1 : 0), listas = op.despiece || op.herrajes || op.notas;
+  const anchoUsado = (k) => (op.frente ? W / k + (cotas ? 22 : 6) : 0) + (op.corte ? P / k + (cotas ? 16 : 6) : 0);
+  const entra = (k, ancho, alto) => anchoUsado(k) <= ancho && H / k + (cotas ? 10 : 4) <= alto;   // alto: desde arriba del mueble (y 40) hasta el pie (186) = 146
+  const kA = ESC.find((k) => entra(k, listas ? 166 : 268, 146)) || 200;   // A: listas a la derecha
+  const filasDesp = op.despiece ? tpDespiece(m).length : 0;
+  const yListas = (k) => Math.max(104, 40 + H / k + (cotas ? 16 : 8));   // B: las listas empiezan debajo del dibujo
+  const kB = ESC.find((k) => entra(k, 262, 100) && filasDesp * 2.4 + 10 <= 186 - yListas(k)) || 0;   // B: listas abajo
+  const abajo = !!(listas && vistas && kB && kB <= kA);
+  const e = abajo ? kB : kA;
+  const L = [];   // trazos
+  const T = (x, y, t, o = '') => `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" ${o}>${esc(t)}</text>`;
+  const top = 40;   // arriba del mueble
+  const Y = (v) => top + (H - v) / e;
+  // cotas: líneas finas naranja; número arriba (horizontal) o a la izquierda girado (vertical)
+  const dimH = (x0, x1, y, txt, ext) => {
+    let s = `<line x1="${x0.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y.toFixed(2)}"/>`;
+    for (const x of [x0, x1]) s += `<line x1="${(x - 0.8).toFixed(2)}" y1="${(y + 0.8).toFixed(2)}" x2="${(x + 0.8).toFixed(2)}" y2="${(y - 0.8).toFixed(2)}"/>` + (ext != null ? `<line class="ext" x1="${x.toFixed(2)}" y1="${ext.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + (ext > y ? 1 : -1)).toFixed(2)}"/>` : '');
+    if (txt) s += T((x0 + x1) / 2, y - 0.8, txt, 'text-anchor="middle"');
+    return s;
+  };
+  const dimV = (y0, y1, x, txt, ext) => {
+    let s = `<line x1="${x.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x.toFixed(2)}" y2="${y1.toFixed(2)}"/>`;
+    for (const y of [y0, y1]) s += `<line x1="${(x - 0.8).toFixed(2)}" y1="${(y + 0.8).toFixed(2)}" x2="${(x + 0.8).toFixed(2)}" y2="${(y - 0.8).toFixed(2)}"/>` + (ext != null ? `<line class="ext" x1="${ext.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + (ext > x ? 1 : -1)).toFixed(2)}" y2="${y.toFixed(2)}"/>` : '');
+    if (txt) s += T(x - 0.8, (y0 + y1) / 2, txt, `text-anchor="middle" transform="rotate(-90 ${(x - 0.8).toFixed(2)} ${((y0 + y1) / 2).toFixed(2)})"`);
+    return s;
+  };
+  // cadena: puntos en mm del mueble → marcas en cada uno y el número en los tramos de 20 mm o más (las juntas de 2–3 mm no)
+  const cadena = (vals, map, fijo, vertical) => {
+    const pts = [...new Set(vals.map((v) => Math.round(v * 2) / 2))].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - a[i - 1] >= 0.5);
+    let s = '';
+    for (let i = 1; i < pts.length; i++) {
+      const lg = pts[i] - pts[i - 1], a = map(pts[i - 1]), b = map(pts[i]);
+      s += vertical ? dimV(Math.min(a, b), Math.max(a, b), fijo, lg >= 20 ? tpN(lg) : '') : dimH(Math.min(a, b), Math.max(a, b), fijo, lg >= 20 ? tpN(lg) : '');
+    }
+    return s;
+  };
+  const piezas = m.pieces.map((p) => ({ p, r: m.r.get(p) }));
+  let x0 = 8, svg = '';
+  // ── VISTA DE FRENTE ──
+  if (op.frente) {
+    const X = (u) => x0 + u / e;
+    let g = '';
+    for (const { p, r } of [...piezas].sort((a, b) => a.r.d1 - b.r.d1 || a.r.d0 - b.r.d0)) {
+      const w = (r.u1 - r.u0) / e, h = (r.v1 - r.v0) / e;
+      if (w < 0.05 || h < 0.05) continue;
+      g += `<rect x="${X(r.u0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" class="${tpEsFrente(p) ? 'fte' : 'pz'}"/>`;
+    }
+    // lo de adentro que tapan los frentes (cajas de cajón, estantes), punteado
+    let hid = '';
+    if (op.interior) {
+      const frentes = piezas.filter(({ p }) => tpEsFrente(p));
+      for (const { p, r } of piezas) {
+        if (tpEsFrente(p)) continue;
+        const caja = p.movil && p.movil.tipo === 'sale' && p.movil.pieces[0] !== p, est = /^EST\b/i.test(p.name);
+        if (!caja && !est) continue;
+        if (!frentes.some((f) => f.r.d1 > r.d1 && f.r.u0 <= r.u0 + 1 && f.r.u1 >= r.u1 - 1 && f.r.v0 <= r.v0 + 1 && f.r.v1 >= r.v1 - 1)) continue;
+        hid += `<rect x="${X(r.u0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${((r.u1 - r.u0) / e).toFixed(2)}" height="${((r.v1 - r.v0) / e).toFixed(2)}"/>`;
+      }
+    }
+    // abertura de las puertas: las líneas apuntan a la bisagra
+    let sim = '';
+    for (const { p, r } of piezas) {
+      const mv = p.movil;
+      if (!mv || mv.tipo !== 'gira' || mv.pieces[0] !== p) continue;
+      const a = X(r.u0), b = X(r.u1), c = Y(r.v1), d = Y(r.v0), mx = (a + b) / 2, my = (c + d) / 2;
+      const ap = mv.lado === 'izq' ? [a, my, b, c, b, d] : mv.lado === 'der' ? [b, my, a, c, a, d] : mv.lado === 'arriba' ? [mx, c, a, d, b, d] : [mx, d, a, c, b, c];
+      sim += `<polyline points="${ap[2].toFixed(2)},${ap[3].toFixed(2)} ${ap[0].toFixed(2)},${ap[1].toFixed(2)} ${ap[4].toFixed(2)},${ap[5].toFixed(2)}"/>`;
+    }
+    svg += `<text class="tit" x="${x0}" y="24">VISTA DE FRENTE</text><g class="dib">${g}</g><g class="hid">${hid}</g><g class="sim">${sim}</g>`;
+    if (cotas) {
+      let c = '';
+      c += dimH(X(0), X(W), top - 6, tpN(W), top - 0.6);
+      // alturas: zócalo y cada frente (y las juntas, sin número)
+      const fr = piezas.filter(({ p }) => tpEsFrente(p) || /^ZOC\b/i.test(p.name));
+      const vs = [0, H, m.zoc, ...fr.flatMap(({ r }) => [r.v0, r.v1])].filter((v) => v >= 0 && v <= H);
+      if (vs.length > 2) c += cadena(vs, Y, X(W) + 5, true);
+      c += dimV(Y(H), Y(0), X(W) + (vs.length > 2 ? 12 : 5), tpN(H));
+      // anchos de los frentes si hay más de uno al lado del otro
+      const fs = piezas.filter(({ p }) => /^(PTA|FTE)\b/i.test(p.name));
+      const hayLado = fs.some((a) => fs.some((b) => b !== a && (b.r.u0 >= a.r.u1 - 1)));
+      if (hayLado) c += cadena([0, W, ...fs.flatMap(({ r }) => [r.u0, r.u1])], X, Y(0) + 5, false);
+      svg += `<g class="cota">${c}</g>`;
+    }
+    x0 = X(W) + (cotas ? 22 : 8);
+  }
+  // ── CORTE LATERAL: plano vertical por el mueble (donde no hay un lateral o un divisor), mirando desde la derecha ──
+  if (op.corte) {
+    const X = (h) => x0 + h / e;   // h = desde el frente hacia atrás
+    const altos = piezas.filter(({ r }) => r.u1 - r.u0 <= 30 && r.v1 - r.v0 >= 0.5 * H);
+    const corte = [0.5, 0.33, 0.67, 0.25, 0.75, 0.4, 0.6].map((f) => f * W).find((u) => !altos.some(({ r }) => r.u0 - 2 <= u && r.u1 + 2 >= u)) ?? W / 2;
+    const cort = piezas.filter(({ r }) => r.u0 <= corte && r.u1 >= corte);
+    const atras = piezas.filter(({ r }) => r.u1 < corte).sort((a, b) => a.r.u1 - b.r.u1);
+    const rect = (r, cls) => { const h0 = P - r.d1, h1 = P - r.d0, w = (h1 - h0) / e, hh = (r.v1 - r.v0) / e; return w < 0.05 || hh < 0.05 ? '' : `<rect x="${X(h0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${hh.toFixed(2)}" class="${cls}"/>`; };
+    svg += `<text class="tit" x="${x0}" y="24">CORTE LATERAL</text><g class="dib">${atras.map(({ r }) => rect(r, 'pz')).join('')}${cort.map(({ r }) => rect(r, 'cut')).join('')}</g>`;
+    if (cotas) {
+      let c = dimH(X(0), X(P), top - 6, tpN(P), top - 0.6);
+      // luces entre estantes, piso y techo (lo horizontal que corta el plano)
+      const hor = cort.filter(({ p, r }) => r.v1 - r.v0 <= 40 && r.d1 - r.d0 >= 0.4 * P && !/^ZOC\b/i.test(p.name) && !(p.movil && p.movil.tipo === 'sale'));
+      if (hor.length) c += cadena([0, H, ...hor.flatMap(({ r }) => [r.v0, r.v1])], Y, X(P) + 5, true);
+      svg += `<g class="cota">${c}</g>`;
+    }
+    x0 = X(P) + 8;
+  }
+  // ── despiece, herrajes, notas: a la derecha (A) o abajo (B: despiece a la izquierda, herrajes y notas a la derecha) ──
+  const y0 = abajo ? yListas(e) : 22;
+  let side = '', y = y0;
+  let cx = !vistas ? 8 : abajo ? 8 : Math.max(x0, 178), cw = (abajo ? 176 : 277) - cx, xFin = abajo ? 176 : 277;
+  if (op.despiece) {
+    const filas = tpDespiece(m);
+    const lim = abajo || !(op.herrajes || op.notas) ? 186 : 130;
+    const rh = Math.max(2.2, Math.min(3.4, (lim - y - 6) / Math.max(1, filas.length)));
+    const fs = Math.min(2.3, rh * 0.72);
+    side += `<text class="tit" x="${cx}" y="${y}">DESPIECE · lo dibujado</text>`;
+    y += 4;
+    const col = [cx, cx + cw * 0.27, cx + cw * 0.36, cx + cw * 0.68];
+    side += `<g class="tab" style="font-size:${fs.toFixed(2)}px"><line x1="${cx}" y1="${y - 2.6}" x2="${xFin}" y2="${y - 2.6}" class="fuerte"/>` +
+      T(col[0], y, 'Pieza', 'font-weight="700"') + T(col[1], y, 'Cant.', 'font-weight="700"') + T(col[2], y, 'Largo × ancho × esp.', 'font-weight="700"') + T(col[3], y, 'Material (capa)', 'font-weight="700"');
+    y += 1; side += `<line x1="${cx}" y1="${y}" x2="${xFin}" y2="${y}"/>`;
+    for (const [i, f] of filas.entries()) {
+      y += rh;
+      if (i % 2) side += `<rect x="${cx}" y="${(y - rh * 0.78).toFixed(2)}" width="${cw}" height="${rh.toFixed(2)}" class="zebra"/>`;
+      side += T(col[0], y, f.nombre.slice(0, 16)) + T(col[1], y, f.n) + T(col[2], y, f.d.join(' × '), 'class="num"') + T(col[3], y, f.mat.slice(0, 16));
+    }
+    side += '</g>';
+    y += 7;
+  }
+  if (abajo) { cx = 184; cw = 277 - cx; y = y0; }
+  xFin = 277;
+  if (op.herrajes) {
+    const hs = tpHerrajes(m);
+    side += `<text class="tit" x="${cx}" y="${y}">HERRAJES · deducidos del dibujo</text>`;
+    y += 1; side += `<line x1="${cx}" y1="${y}" x2="277" y2="${y}" class="fuerte"/>`;
+    if (!hs.length) { y += 3.6; side += T(cx, y, '— (no se ven puertas ni cajones)', 'class="txt"'); }
+    for (const h of hs) { y += 3.6; side += T(cx, y, h.n + ' × ' + h.t, 'class="txt"'); }
+    y += 7;
+  }
+  if (op.notas) {
+    const ns = tpNotas(m);
+    side += `<text class="tit" x="${cx}" y="${y}">NOTAS DE LA OBRA</text>`;
+    y += 1; side += `<line x1="${cx}" y1="${y}" x2="277" y2="${y}" class="fuerte"/>`;
+    if (!ns.length) { y += 3.6; side += T(cx, y, '— (sin notas abiertas en este mueble)', 'class="txt"'); }
+    const porLinea = Math.floor(cw / 1.25);
+    for (const n of ns) {
+      const tipo = tipoDe(n), col = tipo === 'problema' ? '#d92d20' : tipo === 'tarea' ? '#c4600a' : '#1d5ca6';
+      const pal = String(n.text || '').replace(/\s+/g, ' ').trim().split(' '), lineas = [];
+      let l = (tipo === 'problema' ? 'Problema' : tipo === 'tarea' ? 'Tarea' : 'Nota') + ' ' + (n.n || '') + ' · ';
+      for (const w of pal) { if ((l + w).length > porLinea) { lineas.push(l); l = '   '; } l += w + ' '; }
+      lineas.push(l + (n.autor ? '(' + n.autor + ')' : ''));
+      for (const [i, t] of lineas.entries()) { y += 3.4; if (y > 186) break; side += T(cx, y, t, `class="txt" ${i ? '' : `fill="${col}" font-weight="600"`}`); }
+      y += 1;
+      if (y > 186) break;
+    }
+  }
+  // ── cartela ──
+  const fecha = new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const med = `${tpN(W)} × ${tpN(H)} × ${tpN(P)}` + (m.zoc ? ` (zócalo ${tpN(m.zoc)})` : '');
+  const cel = [[0, 70, 'OBRA', tp.titulo || ''], [70, 200, 'MUEBLE', `${m.codigo}${m.tipo ? ' · ' + m.tipo : ''} · ${med}`], [200, 222, 'ESCALA', '1:' + e], [222, 250, 'FECHA', fecha], [250, 277, 'HOJA', nro + ' de ' + total]];
+  let cab = `<rect x="0" y="0" width="277" height="12" class="cab"/>`;
+  for (const [a, b, t, v] of cel) {
+    if (a) cab += `<line x1="${a}" y1="0" x2="${a}" y2="12" class="fuerte"/>`;
+    const max = Math.floor((b - a - 3) / 1.75);
+    cab += T(a + 1.6, 3.6, t, 'class="et"') + T(a + 1.6, 9.4, v.length > max ? v.slice(0, max - 1) + '…' : v, 'class="val"');
+  }
+  const pie = T(0, 189, 'Medidas en mm, del plano 3D. Herrajes y despiece: lo que está dibujado; revisar antes de cortar.', 'class="pie"');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 277 190" class="tp-svg">${cab}${svg}${side}${pie}</svg>`;
+}
+const TP_CSS = `
+#tp{position:fixed;inset:0;z-index:60;background:var(--paper);color:var(--ink);display:flex;flex-direction:column;font-family:var(--font-ui)}
+#tp[hidden]{display:none}
+.tp-top{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.tp-top b{font:700 17px var(--font-label);margin-right:6px}
+.tp-top label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.tp-top input{font:inherit;font-size:15px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);width:min(360px,36vw)}
+.tp-top .sp{flex:1}
+.tp-body{flex:1;display:flex;min-height:0}
+.tp-lista{width:250px;flex:none;border-right:1px solid var(--line);overflow-y:auto;padding:10px 10px 20px;background:var(--panel)}
+.tp-lista h4{margin:14px 6px 6px;font:600 12px var(--font-label);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tp-fila{display:flex;align-items:center;gap:8px;border-radius:8px;padding:2px 4px}
+.tp-fila.on{background:var(--accent-soft);outline:1px solid var(--accent)}
+.tp-fila input{width:17px;height:17px;accent-color:var(--accent);flex:none}
+.tp-fila button{flex:1;min-width:0;text-align:left;border:0;background:transparent;color:var(--ink);font:500 14px var(--font-ui);padding:7px 2px;cursor:pointer;display:flex;flex-direction:column}
+.tp-fila button small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-hoja{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto;background:color-mix(in srgb,var(--paper) 70%,#000 30%)}
+.tp-hoja .tp-svg{width:min(100%,calc((100vh - 120px) * 277 / 190));height:auto;background:#fff;box-shadow:0 10px 40px rgb(0 0 0 / .35);padding:2.5%;box-sizing:content-box}
+.tp-op{width:250px;flex:none;border-left:1px solid var(--line);padding:12px 14px;display:flex;flex-direction:column;gap:9px;background:var(--panel);overflow-y:auto}
+.tp-op h4{margin:8px 0 2px;font:600 12px var(--font-label);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tp-op label{display:flex;gap:9px;align-items:center;font-size:14px;cursor:pointer}
+.tp-op input{width:17px;height:17px;accent-color:var(--accent)}
+.tp-op p{margin:6px 0 0;font-size:12.5px;color:var(--muted);line-height:1.4}
+.tp-svg{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.tp-svg text{font-size:2.3px;fill:#1d2939}
+.tp-svg .tit{font:700 2.6px var(--font-label,sans-serif);letter-spacing:.12px;fill:#475467}
+.tp-svg .et{font:600 2px var(--font-label,sans-serif);fill:#667085}
+.tp-svg .val{font:700 3.2px var(--font-label,sans-serif)}
+.tp-svg .pie{font-size:2px;fill:#667085}
+.tp-svg .txt{font-family:var(--font-ui,sans-serif)}
+.tp-svg .cab{fill:none;stroke:#1d2939;stroke-width:.35}
+.tp-svg line{stroke:#98a2b3;stroke-width:.15}
+.tp-svg line.fuerte{stroke:#1d2939;stroke-width:.3}
+.tp-svg .zebra{fill:#f2f4f7;stroke:none}
+.tp-svg .dib rect{stroke:#1d2939;stroke-width:.22;fill:#fff}
+.tp-svg .dib rect.fte{stroke-width:.3}
+.tp-svg .dib rect.cut{fill:#d0d5dd;stroke-width:.3}
+.tp-svg .hid rect{fill:none;stroke:#667085;stroke-width:.15;stroke-dasharray:1 .7}
+.tp-svg .sim polyline{fill:none;stroke:#98a2b3;stroke-width:.15;stroke-dasharray:1.4 .8}
+.tp-svg .cota line{stroke:${TP_COTA};stroke-width:.14}
+.tp-svg .cota line.ext{stroke-width:.1;opacity:.7}
+.tp-svg .cota text{fill:${TP_COTA};font-size:2.3px}
+#tp-print-area{display:none}
+html.cb-celu #btn-taller{display:none!important}
+@media print{
+  body.tp-imprimiendo>*:not(#tp-print-area){display:none!important}
+  body.tp-imprimiendo{background:#fff!important}
+  body.tp-imprimiendo #tp-print-area{display:block}
+  #tp-print-area .tp-pag{width:277mm;height:189mm;page-break-after:always;break-after:page;overflow:hidden}
+  #tp-print-area .tp-pag:last-child{page-break-after:auto;break-after:auto}
+  #tp-print-area .tp-svg{width:277mm;height:190mm;display:block}
+}`;
+const tpEstilo = document.createElement('style'); tpEstilo.textContent = TP_CSS; document.head.append(tpEstilo);
+const tpEl = document.createElement('div');
+tpEl.id = 'tp'; tpEl.hidden = true; tpEl.setAttribute('role', 'dialog'); tpEl.setAttribute('aria-label', 'Planos de taller');
+tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <input id="tp-tit" type="text" autocomplete="off"></label><span class="sp"></span>
+  <span id="tp-cuenta" style="font-size:14px;color:var(--muted)"></span>
+  <button class="btn" type="button" id="tp-imprimir">Imprimir / PDF</button><button class="btn" type="button" id="tp-cerrar">✕ Cerrar</button></div>
+  <div class="tp-body"><div class="tp-lista" id="tp-lista"></div><div class="tp-hoja" id="tp-hoja"></div>
+  <div class="tp-op" id="tp-op">
+    <h4>Qué lleva cada hoja</h4>
+    <label><input type="checkbox" data-op="frente"> Vista de frente</label>
+    <label><input type="checkbox" data-op="corte"> Corte lateral</label>
+    <label><input type="checkbox" data-op="interior"> Interior punteado (cajones, estantes)</label>
+    <label><input type="checkbox" data-op="cotas"> Cotas automáticas</label>
+    <h4>Detalles de producción</h4>
+    <label><input type="checkbox" data-op="despiece"> Despiece</label>
+    <label><input type="checkbox" data-op="herrajes"> Herrajes</label>
+    <label><input type="checkbox" data-op="notas"> Notas de la obra</label>
+    <p>Las medidas salen del plano: si en Rhino cambiás un mueble y subís el plano de nuevo, la hoja sale con la medida nueva.</p>
+    <p>Imprimir / PDF saca una hoja por cada mueble tildado. Para el PDF elegí "Guardar como PDF" en la impresora.</p>
+  </div></div>`;
+document.body.append(tpEl);
+const tpPrintArea = document.createElement('div'); tpPrintArea.id = 'tp-print-area'; document.body.append(tpPrintArea);
+const tpTildados = () => tp.muebles.filter((m) => !tp.fuera.has(m.id));
+function tpPintarLista() {
+  let h = '', gr = '';
+  tp.muebles.forEach((m, i) => {
+    if (m.grupo !== gr) { gr = m.grupo; h += `<h4>${esc(gr)}</h4>`; }
+    h += `<div class="tp-fila${i === tp.actual ? ' on' : ''}"><input type="checkbox" data-tp-in="${i}" ${tp.fuera.has(m.id) ? '' : 'checked'} aria-label="Imprimir ${esc(m.codigo)}">` +
+      `<button type="button" data-tp-ver="${i}">${esc(m.codigo)}<small>${esc(m.tipo || '')} · ${tpN(m.W)}×${tpN(m.H)}×${tpN(m.P)}</small></button></div>`;
+  });
+  $('#tp-lista').innerHTML = h || '<p style="padding:10px;color:var(--muted)">No encontré muebles en este plano: las piezas tienen que llamarse con el código del mueble al final (LAT B2, FTE B2…).</p>';
+  const n = tpTildados().length;
+  $('#tp-cuenta').textContent = n + (n === 1 ? ' hoja' : ' hojas');
+  $('#tp-imprimir').disabled = !n;
+}
+function tpPintarHoja() {
+  const m = tp.muebles[tp.actual];
+  const lista = tpTildados(), nro = Math.max(1, lista.indexOf(m) + 1);
+  $('#tp-hoja').innerHTML = m ? tpHojaSVG(m, nro, lista.length || 1) : '';
+}
+function abrirPlanosTaller() {
+  if (!model || !model.pieces || !model.pieces.length) { toast('Primero abrí un plano.', 'error'); return; }
+  tp.muebles = tpArmarMuebles();
+  tp.actual = Math.min(tp.actual, Math.max(0, tp.muebles.length - 1));
+  if (tp.archivo !== model.fileName) { tp.archivo = model.fileName; tp.fuera.clear(); tp.actual = 0; tp.titulo = (almacen && almacen.titulo) || String(model.fileName || '').replace(/\.(3dm|obj)$/i, ''); }
+  $('#tp-tit').value = tp.titulo;
+  tpEl.querySelectorAll('[data-op]').forEach((c) => { c.checked = !!tp.op[c.dataset.op]; });
+  tpEl.hidden = false;
+  tpPintarLista(); tpPintarHoja();
+}
+function cerrarPlanosTaller() { tpEl.hidden = true; }
+tpEl.addEventListener('click', (e) => {
+  const v = e.target.closest('[data-tp-ver]');
+  if (v) { tp.actual = +v.dataset.tpVer; tpPintarLista(); tpPintarHoja(); return; }
+  if (e.target.closest('#tp-cerrar')) cerrarPlanosTaller();
+  else if (e.target.closest('#tp-imprimir')) imprimirPlanosTaller();
+});
+tpEl.addEventListener('change', (e) => {
+  const c = e.target;
+  if (c.dataset.tpIn != null) { const m = tp.muebles[+c.dataset.tpIn]; if (c.checked) tp.fuera.delete(m.id); else tp.fuera.add(m.id); tpPintarLista(); tpPintarHoja(); }
+  else if (c.dataset.op) { tp.op[c.dataset.op] = c.checked; tpPintarHoja(); }
+});
+$('#tp-tit').addEventListener('input', (e) => { tp.titulo = e.target.value; tpPintarHoja(); });
+tpEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); cerrarPlanosTaller(); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.target.matches('input[type="text"]')) {
+    e.preventDefault(); tp.actual = Math.max(0, Math.min(tp.muebles.length - 1, tp.actual + (e.key === 'ArrowDown' ? 1 : -1)));
+    tpPintarLista(); tpPintarHoja(); tpEl.querySelector('.tp-fila.on button')?.focus();
+  }
+});
+function imprimirPlanosTaller() {
+  const lista = tpTildados();
+  if (!lista.length) return;
+  tpPrintArea.innerHTML = lista.map((m, i) => `<div class="tp-pag">${tpHojaSVG(m, i + 1, lista.length)}</div>`).join('');
+  let st = document.getElementById('page-style');
+  if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.append(st); }
+  st.textContent = '@page { size: A4 landscape; margin: 10mm; }';
+  document.body.classList.add('tp-imprimiendo');
+  const fin = () => { document.body.classList.remove('tp-imprimiendo'); tpPrintArea.innerHTML = ''; window.removeEventListener('afterprint', fin); };
+  window.addEventListener('afterprint', fin);
+  setTimeout(() => window.print(), 50);
+}
+$('#btn-taller')?.addEventListener('click', abrirPlanosTaller);
+window.__visor = { abrirPlanosTaller, conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
   abrirModelo, soltarTodo, permitirMover, get moviles() { return moviles; }, setAbrir, tocarMovil, cerrarTodo, cambiarMano };   // Cerebrus: abrirModelo, soltarTodo, permitirMover · Abrir puertas y cajones
 
 /* ---------------------------------------------------------------------

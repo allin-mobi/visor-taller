@@ -303,6 +303,8 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .cota-chip:not(.live) { pointer-events: auto; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cota-chip.arrastrando { cursor: grabbing; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgb(0 0 0 / .35); }
 .labels.cota-en-curso .cota-chip { pointer-events: none; }
+.cota-chip.sel, .stage.pen .cota-chip.sel { background: #f5c518; color: #1a1a1a; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgb(0 0 0 / .35); }   /* Cerebrus: cota elegida (Coco, 02/12) */
+.cota-chip.sel i, .stage.pen .cota-chip.sel i { background: #1a1a1a; color: #f5c518; }
 .cota-chip.editando { cursor: auto; user-select: auto; -webkit-user-select: auto; }
 .cota-chip .cota-tag { width: 3.2em; padding: 1px 4px; border: 0; border-radius: 3px; background: #fff; color: #1a1a1a; font: 700 12px/1.2 var(--font-num); text-transform: uppercase; text-align: center; outline: 2px solid var(--measure-ink); }
 .snap { position: absolute; z-index: 4; pointer-events: none; display: flex; align-items: center; gap: 5px; transform: translate(-8px, -8px); color: var(--measure); }
@@ -1110,6 +1112,10 @@ const measLineMat = new LineMaterial({ color: 0xd4381c, linewidth: 3, depthTest:
 const tempLineMat = new LineMaterial({ color: 0xd4381c, linewidth: 2, depthTest: false, transparent: true, opacity: 0.8 });
 const measPtsMat = new THREE.PointsMaterial({ color: 0xd4381c, size: 9, sizeAttenuation: false, depthTest: false, transparent: true });
 const measExtMat = new THREE.LineBasicMaterial({ color: 0xd4381c, depthTest: false, transparent: true, opacity: 0.55 });
+// Cerebrus: la cota elegida (clic en su número) se pinta en amarillo (Coco, 02/12)
+const selCotaLineMat = new LineMaterial({ color: 0xf5c518, linewidth: 4, depthTest: false, transparent: true });
+const selCotaPtsMat = new THREE.PointsMaterial({ color: 0xf5c518, size: 11, sizeAttenuation: false, depthTest: false, transparent: true });
+const selCotaExtMat = new THREE.LineBasicMaterial({ color: 0xf5c518, depthTest: false, transparent: true, opacity: 0.8 });
 // contorno naranja de las piezas con anotación
 const noteEdgeMat = new LineMaterial({ color: 0xe8590c, linewidth: 2.4 });
 // contorno verde: piezas cuyas anotaciones están todas resueltas
@@ -1117,7 +1123,7 @@ const doneEdgeMat = new LineMaterial({ color: 0x2f9e44, linewidth: 2.4 });
 // azul (nota) y rojo (problema); la tarea usa el naranja de siempre
 const notaEdgeMat = new LineMaterial({ color: 0x1c6dd0, linewidth: 2.4 });
 const problemaEdgeMat = new LineMaterial({ color: 0xd8312b, linewidth: 2.4 });
-const LINE_MATS = [edgeMat, hoverEdgeMat, selEdgeMat, selTopEdgeMat, noteEdgeMat, doneEdgeMat, notaEdgeMat, problemaEdgeMat, measLineMat, tempLineMat];
+const LINE_MATS = [edgeMat, hoverEdgeMat, selEdgeMat, selTopEdgeMat, noteEdgeMat, doneEdgeMat, notaEdgeMat, problemaEdgeMat, measLineMat, tempLineMat, selCotaLineMat];
 function matFor(hex) {
   let m = baseMats.get(hex);
   if (!m) {
@@ -2007,6 +2013,7 @@ function helpHTML() {
     ['Acercar y alejar sin rueda', '<kbd>Ctrl</kbd>+<kbd>Click der.</kbd> arrastrando ↑ ↓'],   // Cerebrus
     ['Acercarse a una pieza', '<kbd>Doble click</kbd>'],
     ['Medir distancias', '<kbd>M</kbd> o botón Medir'],
+    ['Borrar una cota', 'Click en su número + <kbd>Supr</kbd>'],   // Cerebrus (Coco, 02/12)
   ];
   // Cerebrus: con módulos, cómo ubicarlos
   const coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -3099,7 +3106,7 @@ function addCota(a, info, n, tag, extra) {
   if (tag === undefined) tag = String(n);
   const chip = document.createElement('div');
   chip.className = 'cota-chip'; chip.innerHTML = chipHTML(tag, info);
-  chip.title = 'Arrastrá para correr la cota · doble click para cambiar la etiqueta';   // Cerebrus
+  chip.title = 'Clic para elegirla (Suprimir la borra) · arrastrá para correrla · doble click para cambiar la etiqueta';   // Cerebrus
   labelsEl.append(chip);
   const c = { n, tag, a: a.clone(), b: info.end.clone(), real: info.real.clone(), value: info.value, axis: info.axis, d: info.d, grp, chip,
     off: info.off ? info.off.clone() : new THREE.Vector3(),   // Cerebrus: corrimiento de la línea (perpendicular a la medida)
@@ -3112,19 +3119,29 @@ function addCota(a, info, n, tag, extra) {
 // Cerebrus: (re)arma las líneas de una cota: la medida corrida + las de referencia hasta los puntos medidos
 function dibujarCota(c) {
   c.grp.children.slice().forEach((o) => { c.grp.remove(o); if (o.geometry) o.geometry.dispose(); });
-  const a2 = c.a.clone().add(c.off), b2 = c.b.clone().add(c.off);
-  const line = makeLine(measLineMat); setLine(line, a2, b2);
-  const ends = makeEnds(); setEnds(ends, a2, b2);
+  const a2 = c.a.clone().add(c.off), b2 = c.b.clone().add(c.off), elegida = c === cotaSel;
+  const line = makeLine(elegida ? selCotaLineMat : measLineMat); setLine(line, a2, b2);
+  const ends = makeEnds(); setEnds(ends, a2, b2); if (elegida) ends.material = selCotaPtsMat;
   c.grp.add(line, ends);
   const segs = [];   // de cada punto medido hasta la punta de la línea (el 2° punto puede no estar sobre el eje)
   if (c.off.lengthSq() > 0) segs.push(c.a, a2);
   if (c.real.distanceTo(b2) > 1e-6) segs.push(c.real, b2);
   if (segs.length) {
-    const ext = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs), measExtMat);
+    const ext = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs), elegida ? selCotaExtMat : measExtMat);
     ext.renderOrder = 10; ext.frustumCulled = false; c.grp.add(ext);
   }
 }
 
+// Cerebrus: clic en el número = elegir la cota (amarilla) y Suprimir la borra; clic en otro lado o Escape la suelta (Coco, 02/12)
+let cotaSel = null;
+function elegirCota(c) {
+  if (cotaSel === c) return;
+  const antes = cotaSel; cotaSel = c || null;
+  if (antes) { antes.chip.classList.remove('sel'); if (antes.grp.parent) dibujarCota(antes); }
+  if (cotaSel) { cotaSel.chip.classList.add('sel'); dibujarCota(cotaSel); }
+  requestRender();
+}
+document.addEventListener('pointerdown', (e) => { if (cotaSel && !(e.target.closest && e.target.closest('.cota-chip'))) elegirCota(null); }, true);
 // Cerebrus: agarrar el número de una cota y arrastrarlo = correr la línea; doble click = cambiar la etiqueta (Coco, 26/11)
 let chipDrag = null;
 labelsEl.addEventListener('pointerdown', (e) => {
@@ -3145,7 +3162,8 @@ labelsEl.addEventListener('pointermove', (e) => {
 const soltarChip = (e) => {
   const d = chipDrag; if (!d || e.pointerId !== d.id) return;
   chipDrag = null; d.c.chip.classList.remove('arrastrando'); showSnap(null); requestRender();
-  if (!d.movido || d.c.off.distanceTo(d.antes) < 1e-9) return;
+  if (!d.movido) { if (e.type === 'pointerup') elegirCota(d.c); return; }   // clic sin arrastrar = elegirla
+  if (d.c.off.distanceTo(d.antes) < 1e-9) return;
   if (cotasCompartidas()) { avisoAlmacen(almacen.guardarCota(cotaParaGuardar(d.c))); pushCotaUndo(`Correr la cota ${d.c.tag || d.c.n}`, { tipo: 'mover', uuid: d.c.uuid, antes: d.antes.toArray(), despues: d.c.off.toArray() }); }   // se ve corrida para todos
   else pushUndo(`Correr la cota ${d.c.tag || d.c.n}`, d.state);
 };
@@ -3184,6 +3202,7 @@ function editarEtiquetaChip(c) {
   inp.addEventListener('blur', () => fin(true));
 }
 function dropCota(c) {
+  if (cotaSel === c) cotaSel = null;   // Cerebrus
   measureRoot.remove(c.grp);
   c.grp.traverse((o) => o.geometry && o.geometry.dispose());
   c.chip.remove();
@@ -3815,7 +3834,7 @@ function measureCardHTML() {
     <p class="mhint">La cota sale recta en X, Y o Z (hacia donde más te moviste), como el Orto de Rhino. Con <kbd>Shift</kbd> apretado sale inclinada, de punto a punto (por ejemplo, una diagonal). Si hay esquinas muy juntas, acercate con la rueda antes de marcar.</p>
     ${cotasCompartidas() ? '<p class="mhint">📌 Las cotas de este plano quedan guardadas y las ven todos los que ven la obra. <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace la última (también para todos).</p>' : ''}
     ${list}
-    ${cotas.length ? `<p class="mhint">Para marcar la unión, hacé <b>doble click en el número</b> de la cota (en el dibujo o acá) y escribí una letra: <b>R</b> Rafix, <b>M</b> Minifix. Para <b>correr</b> una cota, agarrá su número y arrastralo.</p>
+    ${cotas.length ? `<p class="mhint">Para marcar la unión, hacé <b>doble click en el número</b> de la cota (en el dibujo o acá) y escribí una letra: <b>R</b> Rafix, <b>M</b> Minifix. Para <b>correr</b> una cota, agarrá su número y arrastralo. Para <b>borrarla</b>, hacé click en su número (queda amarilla) y apretá <b>Suprimir</b>.</p>
     <div class="actions"><button class="btn small" type="button" data-act="cotas-clear">Borrar todas las cotas</button></div>` : ''}`;
 }
 
@@ -4374,7 +4393,9 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !model) return;
   const k = e.key.toLowerCase();
   if (k === 'shift') { if (measuring && lastPtr && !e.repeat) measureMove(lastPtr.x, lastPtr.y, true); return; }
-  if (k === 'm') setMeasure(!measuring);
+  if (cotaSel && (k === 'delete' || k === 'backspace')) { const i = cotas.indexOf(cotaSel); if (i >= 0) deleteCota(i); else elegirCota(null); }   // Cerebrus: Suprimir borra la cota elegida
+  else if (cotaSel && k === 'escape') elegirCota(null);   // Cerebrus
+  else if (k === 'm') setMeasure(!measuring);
   else if (k === 'escape') {
     // Cerebrus: de a un paso (soltar el arrastre, dejar de mover…); sin nada pendiente, Cerebrus puede cerrar Iris
     if (modDrag) cancelModDrag();

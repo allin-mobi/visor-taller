@@ -285,6 +285,25 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .crow .cinfo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--font-num); }
 .crow .cinfo small { font-family: var(--font-ui); color: var(--muted); font-weight: 400; }
 .crow.off .ctag, .crow.off .cinfo { opacity: .4; }
+/* Cerebrus: cotas elegidas desde la lista (Coco, 02/12) */
+.crow { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.crow.sel { background: rgb(245 197 24 / .2); }
+.crow.sel .ctag { background: #f5c518; color: #1a1a1a; }
+.cotas-sel-acc { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: rgb(245 197 24 / .14); border: 1px solid rgb(245 197 24 / .5); font-size: 13px; }
+.cotas-sel-acc[hidden] { display: none; }
+.cotas-sel-acc b { margin-right: auto; white-space: nowrap; }
+.cotas-sel-acc .btn.small { padding-left: 9px; padding-right: 9px; }
+.cotas-sel-acc.vacia { background: none; border-color: var(--line, #ddd); }
+.cotas-sel-acc.vacia b { color: var(--muted); font-weight: 500; }
+.cotas-sel-acc button:disabled { opacity: .45; cursor: default; }
+.cotas-pie { padding: 4px 12px 14px; }
+/* Cerebrus: panel de Medir chico, la ayuda en la burbuja "?" */
+.mhead-r { display: inline-flex; align-items: center; gap: 4px; }
+.mq { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line, #ccc); background: none; color: inherit; font: 700 13px/1 var(--font-ui); cursor: pointer; }
+.mq.on, .mq:hover { border-color: var(--measure); color: var(--measure); }
+.mayuda { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line, #ddd); }
+.mayuda .mhint:first-of-type { margin-top: 8px; }
+.mmini { margin: 0; font-size: 13px; color: var(--muted); }
 .layer-actions { display: flex; gap: 8px; padding: 12px; }
 
 .toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); padding: 11px 16px; border-radius: var(--r); background: var(--ink); color: var(--panel); box-shadow: 0 6px 20px rgb(0 0 0 / .2); z-index: 20; font-size: 14px; }
@@ -481,6 +500,11 @@ div.note-hint { text-align: right; margin-top: 4px; }
 .nrow-check input, .note-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--done); cursor: pointer; }
 .nrow-go { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; min-width: 0; padding: 10px 14px 10px 4px; border: 0; background: transparent; text-align: left; }
 .nrow.done .nrow-body span { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--done) 60%, transparent); }
+/* Cerebrus: casilla para ocultar los globitos de las resueltas */
+.notes-ocultar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; font-size: 13px; cursor: pointer; }
+.notes-ocultar[hidden] { display: none; }
+.notes-ocultar input { width: 16px; height: 16px; accent-color: #2f9e44; margin: 0; }
+.notes-ocultar small { color: var(--muted, #888); font-size: 12px; }
 /* anotación resuelta: todo en verde */
 .note.done { background: var(--done-soft); border-left-color: var(--done); }
 .note.done .note-top, .note.done .note-acts .link { color: var(--done-ink); }
@@ -867,6 +891,8 @@ div.note-hint { text-align: right; margin-top: 4px; }
         <div class="list" id="layer-list"></div>
       </div>
       <div class="panel" id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+        <!-- Cerebrus: los globitos de las resueltas no se ven (las piezas siguen delineadas en verde); se pueden mostrar acá (Coco, 02/12). Solo en esta pantalla. -->
+        <label class="notes-ocultar" id="notes-ocultar" hidden><input type="checkbox" id="chk-mostrar-resueltas"> Mostrar notificaciones resueltas <small>(sin tildar: no se ven, las piezas quedan marcadas en verde)</small></label>
         <div class="list" id="notes-list"></div>
       </div>
       <!-- Cerebrus: las cotas en una lista, con ojito para ocultarlas (Coco, 26/11). Ocultar es solo en esta pantalla. -->
@@ -874,9 +900,15 @@ div.note-hint { text-align: right; margin-top: 4px; }
         <div class="layer-actions">
           <button class="btn small" type="button" id="btn-cotas-all">Mostrar todas</button>
           <button class="btn small" type="button" id="btn-cotas-none">Ocultar todas</button>
+          <button class="mq" type="button" id="btn-cotas-ayuda" aria-expanded="false" aria-label="Cómo se usa la lista de cotas" title="Cómo se usa" style="margin-left:auto;align-self:center">?</button>
         </div>
-        <p class="layer-hint">Ocultar una cota es solo en tu pantalla: los demás la siguen viendo.</p>
+        <p class="layer-hint" id="cotas-ayuda" hidden>Click en una cota para elegirla · <kbd>Ctrl</kbd>+click suma o saca · <kbd>Shift</kbd>+click elige varias seguidas · <kbd>Supr</kbd> borra las elegidas · doble click cambia la etiqueta (R Rafix, M Minifix). Ocultar es solo en tu pantalla.</p>
+        <div class="cotas-sel-acc" id="cotas-sel-acc" hidden><b id="cotas-sel-n"></b>
+          <button class="btn small" type="button" id="btn-cotas-sel-ocultar">Ocultar</button>
+          <button class="btn small" type="button" id="btn-cotas-sel-borrar">Borrar</button>
+          <button class="btn small" type="button" id="btn-cotas-sel-soltar">Soltar</button></div>
         <div class="list" id="cotas-list"></div>
+        <div class="cotas-pie" id="cotas-pie" hidden><button class="btn small" type="button" id="btn-cotas-borrar-todas">Borrar todas las cotas</button></div>
       </div>
     </aside>
   </main>
@@ -2196,6 +2228,7 @@ cardEl.addEventListener('click', (e) => {
   else if (act === 'isolate') { isolateSelected(); lowerSheet(); }
   else if (act === 'hide') hideSelected();
   else if (act === 'measure-off') setMeasure(false);
+  else if (act === 'medir-ayuda') { ayudaMedir = !ayudaMedir; renderCard(); }   // Cerebrus
   else if (act === 'cotas-clear') borrarTodasCotas();   // Cerebrus: en un plano compartido, solo las que uno puede
   else if (act === 'cota-del') deleteCota(+b.dataset.i);
   else if (act === 'note-add') startNoteAdd();
@@ -3103,10 +3136,10 @@ function addCota(a, info, n, tag, extra) {
   const grp = new THREE.Group();
   measureRoot.add(grp);
   if (n === undefined) n = ++cotaN;
-  if (tag === undefined) tag = String(n);
+  if (tag === undefined || tag === String(n)) tag = '';   // Cerebrus: la cota sale SIN número; solo lleva etiqueta si se le escribe una con doble click (Coco, 02/12). Las viejas con su propio número tampoco lo muestran
   const chip = document.createElement('div');
   chip.className = 'cota-chip'; chip.innerHTML = chipHTML(tag, info);
-  chip.title = 'Clic para elegirla (Suprimir la borra) · arrastrá para correrla · doble click para cambiar la etiqueta';   // Cerebrus
+  chip.title = 'Clic para elegirla (Ctrl+clic suma otras · Suprimir borra) · arrastrá para correrla · doble click para cambiar la etiqueta';   // Cerebrus
   labelsEl.append(chip);
   const c = { n, tag, a: a.clone(), b: info.end.clone(), real: info.real.clone(), value: info.value, axis: info.axis, d: info.d, grp, chip,
     off: info.off ? info.off.clone() : new THREE.Vector3(),   // Cerebrus: corrimiento de la línea (perpendicular a la medida)
@@ -3119,7 +3152,7 @@ function addCota(a, info, n, tag, extra) {
 // Cerebrus: (re)arma las líneas de una cota: la medida corrida + las de referencia hasta los puntos medidos
 function dibujarCota(c) {
   c.grp.children.slice().forEach((o) => { c.grp.remove(o); if (o.geometry) o.geometry.dispose(); });
-  const a2 = c.a.clone().add(c.off), b2 = c.b.clone().add(c.off), elegida = c === cotaSel;
+  const a2 = c.a.clone().add(c.off), b2 = c.b.clone().add(c.off), elegida = cotasSel.has(c);
   const line = makeLine(elegida ? selCotaLineMat : measLineMat); setLine(line, a2, b2);
   const ends = makeEnds(); setEnds(ends, a2, b2); if (elegida) ends.material = selCotaPtsMat;
   c.grp.add(line, ends);
@@ -3133,15 +3166,41 @@ function dibujarCota(c) {
 }
 
 // Cerebrus: clic en el número = elegir la cota (amarilla) y Suprimir la borra; clic en otro lado o Escape la suelta (Coco, 02/12)
-let cotaSel = null;
-function elegirCota(c) {
-  if (cotaSel === c) return;
-  const antes = cotaSel; cotaSel = c || null;
-  if (antes) { antes.chip.classList.remove('sel'); if (antes.grp.parent) dibujarCota(antes); }
-  if (cotaSel) { cotaSel.chip.classList.add('sel'); dibujarCota(cotaSel); }
-  requestRender();
+// Varias a la vez (Coco, 02/12): Ctrl+click suma/saca, en la lista Shift+click elige un tramo.
+const cotasSel = new Set();
+let cotaAncla = null;   // la última tocada (para Shift+click en la lista)
+function pintarElegidas() {
+  for (const c of cotas) {
+    const on = cotasSel.has(c);
+    if (c.chip.classList.contains('sel') !== on) { c.chip.classList.toggle('sel', on); if (c.grp.parent) dibujarCota(c); }
+  }
+  renderCotasTab(); requestRender();
 }
-document.addEventListener('pointerdown', (e) => { if (cotaSel && !(e.target.closest && e.target.closest('.cota-chip'))) elegirCota(null); }, true);
+// modo: 'solo' = solo esas · 'alternar' = suma las que no estaban y saca las que sí · 'sumar' = las suma
+function elegirCotas(lista, modo = 'solo') {
+  if (modo === 'solo') cotasSel.clear();
+  for (const c of lista) { if (modo === 'alternar' && cotasSel.has(c)) cotasSel.delete(c); else cotasSel.add(c); }
+  pintarElegidas();
+}
+document.addEventListener('pointerdown', (e) => { if (cotasSel.size && !(e.target.closest && e.target.closest('.cota-chip, #panel-cotas'))) elegirCotas([]); }, true);
+// borrar varias juntas (las que uno puede: en un plano de obra, las propias; un jefe, todas)
+function borrarCotas(lista) {
+  lista = lista.filter((c) => cotas.includes(c));
+  if (!lista.length) return;
+  if (lista.length === 1) { deleteCota(cotas.indexOf(lista[0])); return; }
+  const puede = lista.filter(puedeBorrarCota), ajenas = lista.length - puede.length;
+  if (!puede.length) { toast('Esas cotas las hicieron otras personas: solo ellas o un jefe las pueden borrar.', 'error'); return; }
+  if (!confirm(`¿Borrar ${puede.length} cotas?${cotasCompartidas() ? ' Se borran para todos.' : ''}`)) return;
+  if (!cotasCompartidas()) saveUndo(`Borrar ${puede.length} cotas`);
+  else {
+    const ops = puede.filter((c) => !c.autorId || c.autorId === almacen.usuario.id).map((c) => ({ tipo: 'borrar', uuid: c.uuid, datos: cotaDatos(c) }));
+    if (ops.length) pushCotaUndo(`Borrar ${ops.length} cotas`, { tipo: 'varias', ops });   // Ctrl+Z las trae todas juntas
+  }
+  puede.forEach((c) => { dropCota(c); if (cotasCompartidas()) avisoAlmacen(almacen.borrarCota(c.uuid)); });
+  cotas = cotas.filter((c) => !puede.includes(c));
+  updateMeasureBtn(); renderCard(); requestRender();
+  if (ajenas) toast(`${ajenas} ${ajenas === 1 ? 'cota no se borró: la hizo' : 'cotas no se borraron: las hicieron'} otra persona (solo ella o un jefe).`);
+}
 // Cerebrus: agarrar el número de una cota y arrastrarlo = correr la línea; doble click = cambiar la etiqueta (Coco, 26/11)
 let chipDrag = null;
 labelsEl.addEventListener('pointerdown', (e) => {
@@ -3162,7 +3221,7 @@ labelsEl.addEventListener('pointermove', (e) => {
 const soltarChip = (e) => {
   const d = chipDrag; if (!d || e.pointerId !== d.id) return;
   chipDrag = null; d.c.chip.classList.remove('arrastrando'); showSnap(null); requestRender();
-  if (!d.movido) { if (e.type === 'pointerup') elegirCota(d.c); return; }   // clic sin arrastrar = elegirla
+  if (!d.movido) { if (e.type === 'pointerup') { elegirCotas([d.c], (e.ctrlKey || e.metaKey || e.shiftKey) ? 'alternar' : 'solo'); cotaAncla = d.c; } return; }   // clic sin arrastrar = elegirla
   if (d.c.off.distanceTo(d.antes) < 1e-9) return;
   if (cotasCompartidas()) { avisoAlmacen(almacen.guardarCota(cotaParaGuardar(d.c))); pushCotaUndo(`Correr la cota ${d.c.tag || d.c.n}`, { tipo: 'mover', uuid: d.c.uuid, antes: d.antes.toArray(), despues: d.c.off.toArray() }); }   // se ve corrida para todos
   else pushUndo(`Correr la cota ${d.c.tag || d.c.n}`, d.state);
@@ -3202,7 +3261,7 @@ function editarEtiquetaChip(c) {
   inp.addEventListener('blur', () => fin(true));
 }
 function dropCota(c) {
-  if (cotaSel === c) cotaSel = null;   // Cerebrus
+  cotasSel.delete(c); if (cotaAncla === c) cotaAncla = null;   // Cerebrus
   measureRoot.remove(c.grp);
   c.grp.traverse((o) => o.geometry && o.geometry.dispose());
   c.chip.remove();
@@ -3244,15 +3303,41 @@ function renderCotasTab() {
   const el = $('#cotas-list'); if (!el) return;
   const ocultas = cotas.filter((c) => c.oculta).length;
   $('#count-cotas').textContent = cotas.length ? (ocultas ? `${cotas.length - ocultas}/${cotas.length}` : cotas.length) : '';
-  el.innerHTML = cotas.length ? cotas.map((c, i) => `<div class="crow${c.oculta ? ' off' : ''}"><button type="button" class="eye" data-cota-ver="${i}" aria-label="${c.oculta ? 'Mostrar' : 'Ocultar'} la cota ${esc(c.tag || String(c.n))}" title="${c.oculta ? 'Mostrar' : 'Ocultar'}">${c.oculta ? ICON_EYE_OFF : ICON_EYE}</button>
+  { const acc = document.getElementById('cotas-sel-acc'), n = [...cotasSel].filter((c) => cotas.includes(c)).length;   // Cerebrus: lo elegido
+    if (acc) {   // siempre en su lugar (si apareciera y desapareciera, la lista saltaría debajo del mouse)
+      acc.hidden = !cotas.length; acc.classList.toggle('vacia', !n);
+      document.getElementById('cotas-sel-n').textContent = n === 1 ? '1 elegida' : n + ' elegidas';
+      ['ocultar', 'borrar', 'soltar'].forEach((k) => { document.getElementById('btn-cotas-sel-' + k).disabled = !n; }); }
+    const pie = document.getElementById('cotas-pie'); if (pie) pie.hidden = !cotas.length; }
+  el.innerHTML = cotas.length ? cotas.map((c, i) => `<div class="crow${c.oculta ? ' off' : ''}${cotasSel.has(c) ? ' sel' : ''}" data-cota-i="${i}"><button type="button" class="eye" data-cota-ver="${i}" aria-label="${c.oculta ? 'Mostrar' : 'Ocultar'} la cota ${esc(c.tag || String(c.n))}" title="${c.oculta ? 'Mostrar' : 'Ocultar'}">${c.oculta ? ICON_EYE_OFF : ICON_EYE}</button>
     <span class="ctag">${esc(c.tag || String(c.n))}</span><span class="cinfo">${mm(c.value)} mm <small>${c.axis ? 'recta en ' + c.axis : 'inclinada'}${c.autor ? ' · ' + esc(c.autor) : ''}</small></span></div>`).join('')
     : '<p class="notes-empty">Todavía no hay cotas. Se hacen con el botón Medir.</p>';
 }
 function ocultarCotas(cuales, oculta) { cuales.forEach((c) => { c.oculta = oculta; verCota(c); }); renderCotasTab(); requestRender(); }
 $('#cotas-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-cota-ver]'); if (!b) return;
-  const c = cotas[+b.dataset.cotaVer]; if (c) ocultarCotas([c], !c.oculta);
+  const b = e.target.closest('[data-cota-ver]');
+  if (b) { const c = cotas[+b.dataset.cotaVer]; if (c) ocultarCotas([c], !c.oculta); return; }
+  // Cerebrus: click en la fila = elegir (Ctrl suma o saca, Shift elige un tramo desde la última tocada)
+  const row = e.target.closest('[data-cota-i]'); if (!row) return;
+  const c = cotas[+row.dataset.cotaI]; if (!c) return;
+  if (e.shiftKey && cotaAncla && cotas.includes(cotaAncla)) {
+    const a = cotas.indexOf(cotaAncla), z = cotas.indexOf(c);
+    elegirCotas(cotas.slice(Math.min(a, z), Math.max(a, z) + 1), (e.ctrlKey || e.metaKey) ? 'sumar' : 'solo');
+    return;
+  }
+  elegirCotas([c], (e.ctrlKey || e.metaKey) ? 'alternar' : 'solo'); cotaAncla = c;
 });
+$('#cotas-list').addEventListener('dblclick', (e) => {   // Cerebrus: doble click en la fila = cambiar la etiqueta (en el dibujo)
+  const row = e.target.closest('[data-cota-i]'); if (!row || e.target.closest('[data-cota-ver]')) return;
+  const c = cotas[+row.dataset.cotaI]; if (!c) return;
+  if (c.oculta) { toast('Esa cota está oculta: mostrala con el ojito para cambiarle la etiqueta.'); return; }
+  editarEtiquetaChip(c);
+});
+$('#btn-cotas-sel-ocultar').addEventListener('click', () => { const l = [...cotasSel]; elegirCotas([]); ocultarCotas(l, true); });
+$('#btn-cotas-sel-borrar').addEventListener('click', () => borrarCotas([...cotasSel]));
+$('#btn-cotas-sel-soltar').addEventListener('click', () => elegirCotas([]));
+$('#btn-cotas-borrar-todas').addEventListener('click', () => borrarTodasCotas());
+$('#btn-cotas-ayuda').addEventListener('click', (e) => { const h = $('#cotas-ayuda'); h.hidden = !h.hidden; e.currentTarget.classList.toggle('on', !h.hidden); e.currentTarget.setAttribute('aria-expanded', String(!h.hidden)); });   // Cerebrus: la ayuda de la lista en el ? (Coco, 02/12)
 $('#btn-cotas-all').addEventListener('click', () => ocultarCotas(cotas, false));
 $('#btn-cotas-none').addEventListener('click', () => ocultarCotas(cotas, true));
 
@@ -3374,10 +3459,20 @@ function renderPins() {
     n.pin = el; labelsEl.append(el);
   }
 }
+// Cerebrus: los globitos de las anotaciones resueltas NO se ven (el contorno verde de las piezas queda); en Notas se pueden mostrar.
+// Se recuerda en este aparato (Coco, 02/12).
+let mostrarResueltas = false;
+try { mostrarResueltas = localStorage.getItem('iris-mostrar-resueltas') === '1'; } catch (err) { /* nada */ }
+function ponerMostrarResueltas(v) {
+  mostrarResueltas = !!v;
+  try { localStorage.setItem('iris-mostrar-resueltas', mostrarResueltas ? '1' : '0'); } catch (err) { /* nada */ }
+  const chk = document.getElementById('chk-mostrar-resueltas'); if (chk) chk.checked = mostrarResueltas;
+  placePins(); requestRender();
+}
 function placePins() {
   for (const n of notes) {
     if (!n.pin) continue;
-    const vis = n.pieces.some((i) => model.pieces[i].mesh.visible);
+    const vis = n.pieces.some((i) => model.pieces[i].mesh.visible) && (mostrarResueltas || !n.done);
     n.pin.hidden = !vis;
     if (vis) placeAt(n.pin, n.center);
   }
@@ -3398,6 +3493,9 @@ labelsEl.addEventListener('mouseout', (e) => { if (e.target.closest('.note-pin')
 
 function renderNotesTab() {
   const el = $('#notes-list');
+  { const box = document.getElementById('notes-ocultar'), chk = document.getElementById('chk-mostrar-resueltas');   // Cerebrus: solo si hay resueltas con globito
+    if (box) box.hidden = !notes.some((n) => n.done && n.pieces.length);
+    if (chk) chk.checked = mostrarResueltas; }
   if (!notes.length) {
     el.innerHTML = '<p class="notes-empty">Todavía no hay anotaciones. Seleccioná una pieza o un mueble y tocá <b>Anotar</b>.</p>';
     return;
@@ -3408,6 +3506,7 @@ function renderNotesTab() {
         <span class="nrow-body"><b>${esc(noteScopeLabel(n))} <span class="note-etq">${etqNota(n)}</span></b><span>${esc(n.text)}</span></span></button>${(n.fotos || []).length ? `<div class="nrow-fotos">${fotosHTML(n.fotos)}</div>` : ''}</div>`).join('');
   hidratarFotos(el);   // Cerebrus
 }
+document.getElementById('chk-mostrar-resueltas').addEventListener('change', (e) => ponerMostrarResueltas(e.target.checked));   // Cerebrus
 $('#notes-list').addEventListener('change', (e) => {
   if (e.target.matches('input[data-note-done]')) setNoteDone(+e.target.dataset.noteDone, e.target.checked);
 });
@@ -3740,6 +3839,7 @@ function pushCotaUndo(label, op) {
 }
 const cotaDatos = (c) => ({ ...cotaParaGuardar(c), autorId: c.autorId, autor: c.autor });
 function aplicarCotaOp(op, atras) {
+  if (op.tipo === 'varias') { let ok = false; for (const o of (atras ? [...op.ops].reverse() : op.ops)) if (aplicarCotaOp(o, atras)) ok = true; return ok; }   // Cerebrus
   const c = cotas.find((x) => x.uuid === op.uuid);
   if (op.tipo === 'crear' || op.tipo === 'borrar') {
     if ((op.tipo === 'crear') === atras) {   // sacarla
@@ -3810,11 +3910,13 @@ function setMeasure(on) {
   if (on) { setHover(null); tipEl.hidden = true; }
   canvas.style.cursor = on ? 'crosshair' : '';
   if (on) lowerSheet();
+  if (on) showTab('cotas');   // Cerebrus: las cotas se ven en su pestaña (Coco, 02/12)
   $('#btn-measure').setAttribute('aria-pressed', String(on));
   renderCard(); requestRender();
 }
 function cancelPending() { pendingA = null; hideTemp(); renderCard(); requestRender(); }
 
+let ayudaMedir = false;   // Cerebrus: la ayuda de Medir en la burbuja "?" (Coco, 02/12)
 function measureCardHTML() {
   // Cerebrus: 3 pasos, como en Rhino (Coco, 26/11)
   const step = pendingInfo
@@ -3822,20 +3924,15 @@ function measureCardHTML() {
     : pendingA
       ? '<b>2 · Segundo punto:</b> hacé click donde termina la medida. <kbd>Esc</kbd> cancela.'
       : '<b>1 · Primer punto:</b> hacé click donde empieza la medida.';
-  const list = cotas.length
-    ? `<ol class="cotas">${cotas.map((c, i) => `<li><input class="cn" type="text" value="${esc(c.tag)}" placeholder="${c.n}" maxlength="6" data-cota="${i}" autocomplete="off" spellcheck="false" aria-label="Etiqueta de la cota ${c.n}" title="Escribí un número o una letra (R = Rafix, M = Minifix)">
-        <span class="cv"><b>${mm(c.value)}</b> mm${c.axis ? ` <span class="cax">recta en ${c.axis}</span>` : ''}</span>
-        <span class="cd">${c.axis ? 'Medida sobre un solo eje' : `X ${mm(c.d[0])} · Y ${mm(c.d[1])} · Z ${mm(c.d[2])}`}${c.autor ? ' · ' + esc(c.autor) : ''}</span>
-        ${puedeBorrarCota(c) ? `<button type="button" class="x" data-act="cota-del" data-i="${i}" aria-label="Borrar la cota ${c.n}">×</button>` : ''}</li>`).join('')}</ol>`
-    : '<p class="mempty">Todavía no hay cotas.</p>';
-  return `<div class="card-head"><span class="eyebrow">Medir</span><button class="x" type="button" data-act="measure-off" aria-label="Dejar de medir">×</button></div>
-    <p class="mstep">${step}</p>
-    <ul class="snaps" aria-label="Dónde se pega el punto">${['vertex', 'mid', 'edge', 'face', 'eje', 'ejemid'].map((k) => `<li>${SNAP_SVG[k]}${SNAP_LABEL[k]}</li>`).join('')}</ul>
-    <p class="mhint">La cota sale recta en X, Y o Z (hacia donde más te moviste), como el Orto de Rhino. Con <kbd>Shift</kbd> apretado sale inclinada, de punto a punto (por ejemplo, una diagonal). Si hay esquinas muy juntas, acercate con la rueda antes de marcar.</p>
-    ${cotasCompartidas() ? '<p class="mhint">📌 Las cotas de este plano quedan guardadas y las ven todos los que ven la obra. <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace la última (también para todos).</p>' : ''}
-    ${list}
-    ${cotas.length ? `<p class="mhint">Para marcar la unión, hacé <b>doble click en el número</b> de la cota (en el dibujo o acá) y escribí una letra: <b>R</b> Rafix, <b>M</b> Minifix. Para <b>correr</b> una cota, agarrá su número y arrastralo. Para <b>borrarla</b>, hacé click en su número (queda amarilla) y apretá <b>Suprimir</b>.</p>
-    <div class="actions"><button class="btn small" type="button" data-act="cotas-clear">Borrar todas las cotas</button></div>` : ''}`;
+  return `<div class="card-head"><span class="eyebrow">Medir</span><span class="mhead-r"><button class="mq${ayudaMedir ? ' on' : ''}" type="button" data-act="medir-ayuda" aria-expanded="${ayudaMedir}" aria-label="Cómo se mide" title="Cómo se mide">?</button><button class="x" type="button" data-act="measure-off" aria-label="Dejar de medir">×</button></span></div>
+    ${ayudaMedir ? `<div class="mayuda">
+      <p class="mstep">${step}</p>
+      <ul class="snaps" aria-label="Dónde se pega el punto">${['vertex', 'mid', 'edge', 'face', 'eje', 'ejemid'].map((k) => `<li>${SNAP_SVG[k]}${SNAP_LABEL[k]}</li>`).join('')}</ul>
+      <p class="mhint">La cota sale recta en X, Y o Z (hacia donde más te moviste), como el Orto de Rhino. Con <kbd>Shift</kbd> apretado sale inclinada, de punto a punto (por ejemplo, una diagonal). Si hay esquinas muy juntas, acercate con la rueda antes de marcar.</p>
+      ${cotasCompartidas() ? '<p class="mhint">📌 Las cotas de este plano quedan guardadas y las ven todos los que ven la obra. <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace la última (también para todos).</p>' : ''}
+      <p class="mhint">En la pestaña <b>Cotas</b>: click para elegir (<kbd>Ctrl</kbd> suma, <kbd>Shift</kbd> varias seguidas), <kbd>Supr</kbd> borra, ojito oculta. <b>Doble click en el número</b> cambia la etiqueta (<b>R</b> Rafix, <b>M</b> Minifix). Para <b>correr</b> una cota, agarrá su número y arrastralo.</p>
+    </div>` : ''}
+    <p class="mmini">${cotas.length ? `${cotas.length} ${cotas.length === 1 ? 'cota' : 'cotas'} · están en la pestaña <b>Cotas</b> de abajo` : 'Todavía no hay cotas.'}</p>`;
 }
 
 /* ---------------------------------------------------------------------
@@ -4393,8 +4490,8 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !model) return;
   const k = e.key.toLowerCase();
   if (k === 'shift') { if (measuring && lastPtr && !e.repeat) measureMove(lastPtr.x, lastPtr.y, true); return; }
-  if (cotaSel && (k === 'delete' || k === 'backspace')) { const i = cotas.indexOf(cotaSel); if (i >= 0) deleteCota(i); else elegirCota(null); }   // Cerebrus: Suprimir borra la cota elegida
-  else if (cotaSel && k === 'escape') elegirCota(null);   // Cerebrus
+  if (cotasSel.size && (k === 'delete' || k === 'backspace')) borrarCotas([...cotasSel]);   // Cerebrus: Suprimir borra las cotas elegidas
+  else if (cotasSel.size && k === 'escape') elegirCotas([]);   // Cerebrus
   else if (k === 'm') setMeasure(!measuring);
   else if (k === 'escape') {
     // Cerebrus: de a un paso (soltar el arrastre, dejar de mover…); sin nada pendiente, Cerebrus puede cerrar Iris
@@ -5109,7 +5206,7 @@ async function conectarAlmacen(alm) {
           const c = cotas[i], ae = document.activeElement;
           if (!(chipDrag && chipDrag.c === c)) { const o = ch.cota.off ? V(ch.cota.off) : new THREE.Vector3(); if (o.distanceTo(c.off) > 1e-9) { c.off = o; dibujarCota(c); } }   // la corrió otra persona
           const escribiendo = ae && ((ae.dataset && ae.dataset.cota === String(i)) || c.chip.contains(ae));   // la está escribiendo esta persona
-          if (!escribiendo) { c.tag = ch.cota.tag; c.chip.innerHTML = chipHTML(c.tag, c); } }
+          if (!escribiendo) { c.tag = (ch.cota.tag && ch.cota.tag !== String(c.n)) ? ch.cota.tag : ''; c.chip.innerHTML = chipHTML(c.tag, c); } }
         else { ponerCota(ch.cota); cotaN = Math.max(cotaN, ch.cota.n || 0); }
       }
       updateMeasureBtn(); if (measuring && !(document.activeElement && document.activeElement.matches && document.activeElement.matches('input[data-cota]'))) renderCard(); requestRender();

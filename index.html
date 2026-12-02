@@ -5581,6 +5581,9 @@ function unirCajas(ps) {
   return ps.length ? { mn, mx, c: [0, 1, 2].map((k) => (mn[k] + mx[k]) / 2) } : null;
 }
 const solapa = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+// una pieza cuya caja ENVUELVE a otra (las paredes en L, un piso, un bloque de mesada) no está ni delante ni detrás:
+// su caja es todo el ambiente y engañaba el lado de afuera (Coco, 02/12: alacenas de Berce abrían para adentro)
+const envuelve = (qb, b) => [0, 1, 2].every((k) => qb.mn[k] <= b.c[k] && qb.mx[k] >= b.c[k]);
 // placa vertical (puerta / frente): eje fino y eje del ancho (hacia dónde mira lo decide ladoAfuera)
 function placaDe(p, U) {
   const b = cajaDe(p);
@@ -5627,7 +5630,7 @@ function prepararAbrir() {
     const grupoDe = (p) => (conMod ? mk : (p.mueble || '#' + p.i));
     const placa = (p) => {
       const g = placaDe(p, U); if (!g) return null;
-      const s = ladoAfuera(g, todo.filter((q) => q !== p), cuerpoDe.get(grupoDe(p)), U);
+      const s = ladoAfuera(g, todo.filter((q) => q !== p && !envuelve(cajaDe(q), g.b)), cuerpoDe.get(grupoDe(p)), U);
       g.s = s; g.n = new THREE.Vector3(); g.n.setComponent(g.ta, s);
       g.r = new THREE.Vector3().crossVectors(g.n.clone().negate(), new THREE.Vector3(0, 0, 1));   // la derecha, mirando el mueble de frente
       g.cara = s > 0 ? g.b.mx[g.ta] : g.b.mn[g.ta];   // la cara de afuera
@@ -5696,7 +5699,7 @@ function prepararAbrir() {
         if (!lado && ladoCiego) lado = ladoCiego;
         if (!lado) {   // el mueble que tiene detrás: la bisagra del lado que da al costado
           const t0 = g.s > 0 ? b.mn[ta] - 700 * U : b.mx[ta] + 10 * U, t1 = g.s > 0 ? b.mn[ta] - 10 * U : b.mx[ta] + 700 * U;
-          const atras = todo.filter((q) => { if (q === p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) return false; const qb = cajaDe(q);
+          const atras = todo.filter((q) => { if (q === p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) return false; const qb = cajaDe(q); if (envuelve(qb, b)) return false;
             return solapa(t0, t1, qb.mn[ta], qb.mx[ta]) > 0 && solapa(b.mn[wa], b.mx[wa], qb.mn[wa], qb.mx[wa]) > 0 && solapa(b.mn[2], b.mx[2], qb.mn[2], qb.mx[2]) > 0; });
           const cuerpo = unirCajas(atras);
           if (cuerpo) { const gi = izqDe(b) - izqDe(cuerpo), gd = derDe(cuerpo) - derDe(b); if (Math.abs(gi - gd) > 20 * U) lado = gi < gd ? 'izq' : 'der'; }

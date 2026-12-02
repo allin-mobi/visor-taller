@@ -725,6 +725,64 @@ div.note-hint { text-align: right; margin-top: 4px; }
 #cb-entrada .pw svg{display:block}
 @keyframes cbIrisGira{from{transform:rotate(-60deg) scale(.6);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion: reduce){#cb-entrada .ir-logo{animation:none}}
+/* Cerebrus (02/12, maqueta "Iris más limpia" aprobada por Coco): CELULAR parado (≤ 600 px). El plano ocupa casi toda la
+   pantalla. Arriba: volver · nombre · ? (puntito rojo si hay un aviso) · ⋯. Abajo UNA zona que cambia según la herramienta. */
+.cb-celu-abajo, .cb-celu-arriba, .cb-celu-mas, .cb-celu-volver, .cb-celu-hoja { display: none; }
+html.cb-celu .views, html.cb-celu #btn-share, html.cb-celu #btn-open, html.cb-celu #btn-fullscreen { display: none !important; }
+html.cb-celu .side[data-sheet="min"] { display: none; }
+html.cb-celu .side { z-index: 12; }
+html.cb-celu .bar { padding-left: 6px; }
+html.cb-celu .cb-celu-mas { display: inline-flex; }
+html.cb-celu.cb-volver .cb-celu-volver { display: inline-flex; }
+html.cb-celu.cb-volver .brand { display: none; }
+html.cb-celu .cb-celu-arriba { display: flex; position: absolute; top: 10px; left: 10px; right: 10px; z-index: 6; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+html.cb-celu .cb-celu-arriba > * { pointer-events: auto; border-radius: 999px; min-height: 36px; font-size: 13px; }
+html.cb-celu .cb-celu-abajo { display: block; position: absolute; left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 9; }
+html.cb-celu .cb-celu-abajo[hidden] { display: none; }
+.cc-dock { display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
+.cc-dock button { flex: 1; min-width: 0; height: 54px; border: 0; background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 600 11px/1 var(--font-label); border-radius: 14px; cursor: pointer; }
+.cc-dock button svg { width: 22px; height: 22px; }
+.cc-dock .cc-anotar { flex: 1.35; flex-direction: row; gap: 6px; font-size: 15px; background: var(--accent); color: var(--accent-ink); }
+.cc-dock button:disabled { opacity: .45; }
+.cc-card { padding: 12px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .28); display: flex; flex-direction: column; gap: 10px; }
+.cc-card.sel { border-color: var(--select); }
+.cc-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cc-tit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-left: 2px; }
+.cc-tit b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-tit small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-med { font: 600 15px var(--font-num); white-space: nowrap; }
+.cc-acc { display: flex; gap: 6px; }
+.cc-acc button, .cc-x { flex: 1; min-width: 0; min-height: 42px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: 600 13px var(--font-label); cursor: pointer; }
+.cc-acc button.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.cc-acc button:disabled { opacity: .4; }
+.cc-x { flex: none; width: 38px; min-height: 38px; padding: 0; font-size: 20px; line-height: 1; }
+.cc-pasos { display: flex; gap: 4px; }
+.cc-pasos span { padding: 5px 8px; border-radius: 999px; background: var(--paper); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.cc-pasos span.on { background: #e5484d; color: #fff; font-weight: 600; }
+html.cb-celu .cb-celu-hoja:not([hidden]) { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 13; max-height: 75%; overflow-y: auto; padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--panel); color: var(--ink); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px rgb(0 0 0 / .3); }
+.ch-head { display: flex; align-items: center; margin-bottom: 12px; }
+.ch-head b { flex: 1; font-size: 17px; }
+.ch-sec { margin: 0 0 14px; }
+.ch-sec > p { margin: 0 0 6px; font: 600 12px var(--font-label); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ch-grid button, .ch-ver { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: 600 14px var(--font-label); cursor: pointer; }
+.ch-grid button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ch-ver { width: 100%; }
+.cb-celu-pop { position: fixed; z-index: 40; min-width: 240px; padding: 6px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 36px rgb(0 0 0 / .3); display: flex; flex-direction: column; }
+.cb-celu-pop[hidden] { display: none; }
+.cb-celu-pop button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border: 0; background: transparent; color: var(--ink); font: 500 15px var(--font-label); text-align: left; border-radius: 10px; cursor: pointer; }
+.cb-celu-pop button svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+#btn-help { position: relative; }
+#btn-help.con-aviso::after { content: ''; position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; border: 2px solid var(--panel); }
+.help-aviso { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--select-soft); border: 1px solid var(--select); color: var(--ink); font-size: 14px; line-height: 1.4; }
+.help-aviso b { display: block; margin-bottom: 4px; }
+.help-aviso button { margin-top: 8px; }
+html.cb-celu .abrir-chip { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 10px; right: 10px; transform: none; max-width: none; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 20px; font-size: 15px; z-index: 9; box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
+html.cb-celu .abrir-chip #abrir-chip-txt { flex: 1 1 100%; white-space: normal; font-weight: 600; padding-left: 4px; }
+html.cb-celu .abrir-chip button { flex: 1; min-height: 42px; border-radius: 10px; font-size: 14px; font-weight: 600; }
+html.cb-celu .abrir-chip #abrir-salir { font-size: 0; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html.cb-celu .abrir-chip #abrir-salir::after { content: 'Listo'; font-size: 14px; }
+html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
 </style>
 </head><!--wrap-->
 <body><!--wrap-->
@@ -1254,6 +1312,10 @@ function measureInsets() {
   const st = stageEl.getBoundingClientRect();
   if (!st.height) return;
   const vb = $('.views').getBoundingClientRect();
+  if (celuListo && document.documentElement.classList.contains('cb-celu')) {   // Cerebrus (02/12): celular parado → arriba de la zona de abajo
+    const ab = celuAbajo.getBoundingClientRect();
+    insetTop = 0; insetBot = ab.height ? Math.max(0, Math.min(H * 0.3, st.bottom - ab.top + 6)) : 0; return;
+  }
   if (document.documentElement.classList.contains('cb-abajo')) {   // Cerebrus: barra abajo → el modelo se centra arriba de ella
     insetTop = 0; insetBot = Math.max(0, Math.min(H * 0.3, st.bottom - vb.top + 6)); return;
   }
@@ -2009,7 +2071,7 @@ const cardEl = $('#card');
 // burbuja de ayuda (botón ? de arriba): se abre debajo del botón y se cierra al tocar en cualquier lado
 const helpBtn = $('#btn-help'), helpPop = $('#help-pop');
 function openHelp() {
-  helpPop.innerHTML = helpHTML();
+  helpPop.innerHTML = (avisoPlano ? `<div class="help-aviso"><b>Aviso de este plano</b>${esc(avisoPlano)}<br><button type="button" class="btn small" id="help-aviso-ok">Entendido</button></div>` : '') + helpHTML();   // Cerebrus
   helpPop.hidden = false;
   const b = helpBtn.getBoundingClientRect(), w = helpPop.offsetWidth;
   const top = b.bottom + 10, left = Math.max(12, Math.min(window.innerWidth - w - 12, b.right - w));
@@ -2024,7 +2086,7 @@ function closeHelp() {
   helpBtn.setAttribute('aria-expanded', 'false');
 }
 helpBtn.addEventListener('click', () => (helpPop.hidden ? openHelp() : closeHelp()));
-helpPop.addEventListener('click', closeHelp);
+helpPop.addEventListener('click', (e) => { if (e.target.closest('#help-aviso-ok')) hideNotice(); closeHelp(); });
 document.addEventListener('pointerdown', (e) => {
   if (!helpPop.hidden && !e.target.closest('#help-pop, #btn-help')) closeHelp();
 }, true);
@@ -2368,7 +2430,7 @@ function syncSearchPop() {
 function openSearch() {
   closeMenus(); closeHelp();
   searchPop.hidden = false;
-  const ref = searchBtn.offsetParent ? searchBtn : (document.getElementById('cb-mas-btn') || searchBtn);   // Cerebrus: dentro del ⋯ cerrado
+  const ref = [searchBtn, document.getElementById('cb-mas-btn'), document.getElementById('cb-celu-mas')].find((e) => e && e.offsetParent) || searchBtn;   // Cerebrus: dentro del ⋯ cerrado
   const b = ref.getBoundingClientRect(), w = searchPop.offsetWidth;
   let top = b.bottom + 8;
   if (top + searchPop.offsetHeight > window.innerHeight - 8) top = Math.max(8, b.top - searchPop.offsetHeight - 8);   // Cerebrus: barra abajo
@@ -4055,6 +4117,7 @@ function setBoxMode(on) {
   $('#btn-boxsel').setAttribute('aria-pressed', String(on));
   controls.touches.ONE = oneFingerMode();
   if (on) toast('Selección: arrastrá un dedo. Hacia la derecha elige lo que queda adentro; hacia la izquierda, todo lo que toca. Con dos dedos movés y acercás.');
+  if (typeof cbCeluPintar === 'function') cbCeluPintar();   // Cerebrus: celular
 }
 $('#btn-boxsel').addEventListener('click', () => setBoxMode(!boxMode));
 
@@ -4407,6 +4470,7 @@ function setMoveMode(on) {
   // al entrar, lo elegido pasa a ser el módulo entero
   if (on && sel.size) pickUnits(selUnits()); else refreshSelection();
   if (on) { lowerSheet(); toast('Arrastrá un módulo para moverlo. Ctrl o Shift + click suma módulos al bloque. R gira 90°.'); }
+  if (typeof cbCeluPintar === 'function') cbCeluPintar();   // Cerebrus: celular
 }
 function startModDrag(e, hit) {
   const p = hit.object.userData.piece, u = model.modulos[p.mod];
@@ -4635,6 +4699,9 @@ function renderPeek() {
   if (sel.size > 1) { el.innerHTML = `<b>${sel.size} piezas</b><small>Subí el panel para ver más</small>`; return; }
   el.innerHTML = `<span>Tocá una pieza para ver sus medidas</span><small>${model.pieces.length} piezas</small>`;
 }
+// Cerebrus (02/12): el celular parado pinta su zona de abajo cada vez que cambia lo elegido o lo que se mide
+const _renderPeek0 = renderPeek;
+renderPeek = function () { _renderPeek0(); if (typeof cbCeluPintar === 'function') cbCeluPintar(); };
 let sheetDrag = null;
 handleEl.addEventListener('pointerdown', (e) => {
   if (!isSheetLayout()) return;
@@ -4662,6 +4729,173 @@ handleEl.addEventListener('pointercancel', () => endSheetDrag(false));
 handleEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(sideEl.dataset.sheet === 'min' ? 'mid' : 'min'); }
 });
+
+/* ---------------------------------------------------------------------
+   Cerebrus (02/12, maqueta "Iris más limpia" aprobada por Coco): CELULAR parado (≤ 600 px).
+   El plano ocupa casi toda la pantalla. Arriba: volver (adentro de Cerebrus) · nombre · ? (con puntito rojo si hay
+   un aviso del plano) · ⋯ (buscar, recuadro, foto y voz, mover, mandar, pantalla completa, abrir otro). Abajo UNA
+   sola zona que cambia según lo que se está haciendo: la barra Vista · Medir · + Anotar · Abrir · Lista; con una
+   pieza elegida, su tarjeta con Acercar · Aislar · Anotar · Ocultar · Ficha; midiendo, los pasos y Listo; abriendo
+   puertas, el cartel de Abrir (acá abajo: arriba se pisaba). Vista sube como hoja; Lista y Ficha suben el panel.
+   Los botones de siempre quedan escondidos y estos los TOCAN: misma lógica y mismas teclas.
+   --------------------------------------------------------------------- */
+const celuQ = window.matchMedia('(max-width: 600px)');
+const $$c = (s) => [...document.querySelectorAll(s)];
+const CI = {
+  vista: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>',
+  medir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>',
+  mas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  abrir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V3h10v18"/><path d="M14 4l6 2v16l-6-1"/><path d="M11 12h.01"/></svg>',
+  lista: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+  buscar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  recuadro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>',
+  foto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  mover: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>',
+  mandar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>',
+  pantalla: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  carpeta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/></svg>',
+};
+const celuAbajo = document.createElement('div'); celuAbajo.id = 'cb-celu-abajo'; celuAbajo.className = 'cb-celu-abajo';
+const celuArriba = document.createElement('div'); celuArriba.id = 'cb-celu-arriba'; celuArriba.className = 'cb-celu-arriba';
+const celuHoja = document.createElement('div'); celuHoja.id = 'cb-celu-hoja'; celuHoja.className = 'cb-celu-hoja'; celuHoja.hidden = true;
+celuHoja.setAttribute('role', 'dialog'); celuHoja.setAttribute('aria-label', 'Vista');
+const celuMasBtn = document.createElement('button');
+celuMasBtn.type = 'button'; celuMasBtn.id = 'cb-celu-mas'; celuMasBtn.className = 'btn icon-btn cb-celu-mas'; celuMasBtn.setAttribute('aria-label', 'Más opciones');
+celuMasBtn.setAttribute('aria-haspopup', 'true'); celuMasBtn.setAttribute('aria-expanded', 'false');
+celuMasBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+const celuMasPop = document.createElement('div'); celuMasPop.id = 'cb-celu-pop'; celuMasPop.className = 'cb-celu-pop'; celuMasPop.hidden = true; celuMasPop.setAttribute('role', 'menu');
+const celuVolver = document.createElement('button');
+celuVolver.type = 'button'; celuVolver.className = 'btn icon-btn cb-celu-volver'; celuVolver.setAttribute('aria-label', 'Volver');
+celuVolver.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+$('.bar').prepend(celuVolver);
+$('#btn-help').after(celuMasBtn);
+stageEl.append(celuArriba, celuAbajo, celuHoja);
+document.body.append(celuMasPop);
+const celuMovidos = ['#btn-showall', '#btn-rotate'].map((s) => $(s)).filter(Boolean).map((el) => { const home = document.createComment(' celu: lugar de ' + el.id + ' '); el.before(home); return { el, home }; });
+var celuListo = true, celuUlt = '';
+const esCelu = () => document.documentElement.classList.contains('cb-celu');
+function cbVolverFn() { try { return window.top !== window && typeof window.parent.__cbIrisVolver === 'function' ? window.parent.__cbIrisVolver : null; } catch (e) { return null; } }
+function celuModo() {
+  const on = celuQ.matches;
+  document.documentElement.classList.toggle('cb-celu', on);
+  document.documentElement.classList.toggle('cb-volver', on && !!cbVolverFn());
+  if (on) celuMovidos.forEach(({ el }) => celuArriba.append(el)); else celuMovidos.forEach(({ el, home }) => home.after(el));
+  if (!on) { celuHoja.hidden = true; celuCerrarMas(); }
+  celuUlt = ''; cbCeluPintar();
+}
+const celuPasos = (n) => `<span class="cc-pasos">${['Inicio', 'Fin', 'Dónde va'].map((t, i) => `<span class="${i === n ? 'on' : ''}">${i + 1} ${t}</span>`).join('')}</span>`;
+function celuTarjeta(tit, sub, extra, botones, cls = '') {
+  return `<div class="cc-card ${cls}"><div class="cc-top"><div class="cc-tit"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ''}</div>${extra || ''}</div><div class="cc-acc">${botones}</div></div>`;
+}
+// lo de abajo según lo que se está haciendo (se llama desde renderPeek, el cartel de Abrir, Mover y el recuadro)
+function cbCeluPintar() {
+  if (!celuListo || !esCelu()) return;
+  let h = '';
+  if (!model) h = '';
+  else if (abrirMode) h = '';   // el cartel de Abrir se acomoda solo acá abajo (CSS)
+  else if (moveMode) h = celuTarjeta('Mover módulos', 'Arrastrá un módulo para moverlo', '', `<button type="button" data-cc="girar">⟳ Girar 90°</button><button type="button" class="pri" data-cc="listo-mover">Listo</button>`);
+  else if (boxMode) h = celuTarjeta('Elegir con un recuadro', 'Hacia la derecha elige lo de adentro; hacia la izquierda, todo lo que toca', '', `<button type="button" class="pri" data-cc="listo-recuadro">Listo</button>`);
+  else if (measuring) {
+    const paso = pendingInfo ? 2 : pendingA ? 1 : 0, u = $('#btn-undo'), r = $('#btn-redo');
+    h = celuTarjeta('Medir', ['Tocá el primer punto', 'Tocá el segundo punto', 'Tocá dónde va la línea'][paso], celuPasos(paso),
+      `<button type="button" data-cc="undo" aria-label="Deshacer"${u.disabled ? ' disabled' : ''}>↶</button><button type="button" data-cc="redo" aria-label="Rehacer"${r.disabled ? ' disabled' : ''}>↷</button><button type="button" data-cc="cotas" style="flex:2">Cotas (${cotas.length})</button><button type="button" class="pri" data-cc="listo-medir" style="flex:2">Listo</button>`, 'med');
+  } else if (sel.size) {
+    const p = sel.size === 1 ? model.pieces[[...sel][0]] : null, L = p && model.layers[p.layer];
+    const nom = { frame: 'Acercar', isolate: 'Aislar', note: 'Anotar', hide: 'Ocultar' };
+    const acc = $$c('#sel-tools [data-sel]').map((b) => `<button type="button" data-cc-sel="${b.dataset.sel}"${b.dataset.sel === 'note' ? ' class="pri"' : ''}${b.disabled ? ' disabled' : ''}>${nom[b.dataset.sel] || b.textContent}</button>`).join('');
+    h = celuTarjeta(p ? esc(p.name) : `${sel.size} piezas`, p ? esc(L ? L.name : '') : 'Subí la ficha para ver más', p ? `<span class="cc-med">${p.dims.map(mm).join(' × ')}</span>` : '',
+      acc + `<button type="button" data-cc="ficha">Ficha</button>`, 'sel').replace('</div><div class="cc-acc">', '<button type="button" class="cc-x" data-cc="soltar" aria-label="Soltar">×</button></div><div class="cc-acc">');
+  } else {
+    const abrirOk = !$('#btn-abrir').hidden;
+    h = `<div class="cc-dock"><button type="button" data-cc="vista">${CI.vista}Vista</button><button type="button" data-cc="medir">${CI.medir}Medir</button>`
+      + `<button type="button" class="cc-anotar" data-cc="anotar">${CI.mas}Anotar</button>`
+      + (abrirOk ? `<button type="button" data-cc="abrir">${CI.abrir}Abrir</button>` : '')
+      + `<button type="button" data-cc="lista">${CI.lista}Lista</button></div>`;
+  }
+  if (h === celuUlt) return;
+  const antes = celuAbajo.offsetHeight;
+  celuUlt = h; celuAbajo.innerHTML = h; celuAbajo.hidden = !h;
+  if (celuAbajo.offsetHeight !== antes) { measureInsets(); applyViewOffset(); requestRender(); }
+}
+celuAbajo.addEventListener('click', (e) => {
+  const sb = e.target.closest('[data-cc-sel]');
+  if (sb) { const o = $(`#sel-tools [data-sel="${sb.dataset.ccSel}"]`); if (o && !o.disabled) o.click(); return; }
+  const b = e.target.closest('[data-cc]'); if (!b || b.disabled) return;
+  const k = b.dataset.cc;
+  if (k === 'vista') abrirHojaVista();
+  else if (k === 'medir') setMeasure(true);
+  else if (k === 'anotar') { if (model) abrirNotaRapida(); }
+  else if (k === 'abrir') setAbrir(true);
+  else if (k === 'lista' || k === 'ficha') setSheet('mid');
+  else if (k === 'cotas') { showTab('cotas'); setSheet('mid'); }
+  else if (k === 'soltar') clearSelection();
+  else if (k === 'undo') $('#btn-undo').click();
+  else if (k === 'redo') $('#btn-redo').click();
+  else if (k === 'listo-medir') setMeasure(false);
+  else if (k === 'listo-mover') setMoveMode(false);
+  else if (k === 'listo-recuadro') setBoxMode(false);
+  else if (k === 'girar') { const g = $('#ens-tools [data-rot="-90"]'); if (g && !g.disabled) g.click(); else toast('Primero tocá un módulo'); }
+  setTimeout(() => { celuUlt = ''; cbCeluPintar(); });
+});
+// Vista: hoja que sube desde abajo (desde dónde · cómo se dibuja · qué piezas · ver todo); toca los botones de siempre
+function abrirHojaVista() {
+  const sec = (tit, sel) => {
+    const bs = $$c(sel).filter((b) => !b.hidden && !(b.closest('[hidden]')));
+    return bs.length ? `<div class="ch-sec"><p>${tit}</p><div class="ch-grid">${bs.map((b, i) => `<button type="button" data-ch="${esc(sel)}" data-i="${i}" aria-pressed="${b.getAttribute('aria-pressed') === 'true'}">${esc(b.textContent.trim())}</button>`).join('')}</div></div>` : '';
+  };
+  celuHoja.innerHTML = `<div class="ch-head"><b>Vista</b><button type="button" class="cc-x" data-ch-x aria-label="Cerrar">×</button></div>`
+    + sec('Desde dónde', '.views-seg [data-view]') + sec('Cómo se dibuja', '.look-seg [data-look]') + sec('Mostrar', '#filt-seg [data-filt]')
+    + `<button type="button" class="ch-ver" data-ch-fit>Ver todo el plano</button>`;
+  celuHoja.hidden = false;
+}
+celuHoja.addEventListener('click', (e) => {
+  if (e.target.closest('[data-ch-x]')) { celuHoja.hidden = true; return; }
+  if (e.target.closest('[data-ch-fit]')) { $('#btn-fit').click(); celuHoja.hidden = true; return; }
+  const b = e.target.closest('[data-ch]'); if (!b) return;
+  const o = $$c(b.dataset.ch).filter((x) => !x.hidden && !(x.closest('[hidden]')))[+b.dataset.i];
+  if (o) { o.click(); closeMenus(); }
+  abrirHojaVista();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!celuHoja.hidden && !e.target.closest('#cb-celu-hoja, #cb-celu-abajo')) celuHoja.hidden = true;
+  if (!celuMasPop.hidden && !e.target.closest('#cb-celu-pop, #cb-celu-mas')) celuCerrarMas();
+}, true);
+// ⋯ de arriba: lo que se usa menos
+function celuCerrarMas() { celuMasPop.hidden = true; celuMasBtn.setAttribute('aria-expanded', 'false'); }
+function celuAbrirMas() {
+  const it = [
+    ['buscar', CI.buscar, 'Buscar una pieza', !!model],
+    ['recuadro', CI.recuadro, 'Elegir varias con un recuadro', !!model],
+    ['foto', CI.foto, 'Anotar con foto y voz', !!model && !$('#btn-foto-nota').disabled],
+    ['mover', CI.mover, 'Mover módulos', !!model && !$('#ens-tools').hidden],
+    ['mandar', CI.mandar, 'Mandar el plano', !!model],
+    ['pantalla', CI.pantalla, 'Pantalla completa', !fsBtn.hidden],
+    ['otro', CI.carpeta, 'Abrir otro plano', true],
+  ].filter((x) => x[3]);
+  celuMasPop.innerHTML = it.map(([k, ic, t]) => `<button type="button" role="menuitem" data-cm="${k}">${ic}${t}</button>`).join('');
+  celuMasPop.hidden = false;
+  const r = celuMasBtn.getBoundingClientRect();
+  celuMasPop.style.top = (r.bottom + 8) + 'px'; celuMasPop.style.right = Math.max(8, window.innerWidth - r.right) + 'px'; celuMasPop.style.left = 'auto';
+  celuMasBtn.setAttribute('aria-expanded', 'true');
+}
+celuMasBtn.addEventListener('click', () => { closeHelp(); if (celuMasPop.hidden) celuAbrirMas(); else celuCerrarMas(); });
+celuMasPop.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cm]'); if (!b) return;
+  celuCerrarMas();
+  const k = b.dataset.cm;
+  if (k === 'buscar') openSearch();
+  else if (k === 'recuadro') setBoxMode(true);
+  else if (k === 'foto') abrirNotaRapida();
+  else if (k === 'mover') setMoveMode(true);
+  else if (k === 'mandar') $('#btn-share').click();
+  else if (k === 'pantalla') fsBtn.click();
+  else if (k === 'otro') openOpenModal();
+  cbCeluPintar();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { celuCerrarMas(); celuHoja.hidden = true; } });
+celuVolver.addEventListener('click', () => { const f = cbVolverFn(); if (f) f(); });
+celuQ.addEventListener?.('change', () => { celuModo(); resize(); });
+celuModo();
 
 /* ---------------------------------------------------------------------
    Abrir modelo: archivo suelto, carpeta de trabajos y abiertos hace poco
@@ -5096,8 +5330,10 @@ function toast(msg, kind = '') {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast ' + kind; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), kind === 'error' ? 9000 : 4000);
 }
-function showNotice(msg) { $('#notice-text').textContent = msg; $('#notice').hidden = false; }
-function hideNotice() { $('#notice').hidden = true; }
+// Cerebrus (02/12, Coco): el aviso del plano no tapa el dibujo: queda un puntito rojo en el "?" y se lee adentro
+var avisoPlano = '';
+function showNotice(msg) { avisoPlano = msg; $('#notice-text').textContent = msg; $('#notice').hidden = true; helpBtn.classList.add('con-aviso'); helpBtn.title = 'Cómo se usa · hay un aviso de este plano'; }
+function hideNotice() { avisoPlano = ''; $('#notice').hidden = true; helpBtn.classList.remove('con-aviso'); helpBtn.title = 'Cómo se usa'; }
 $('#notice-x').addEventListener('click', hideNotice);
 function setLoading(msg) { $('#loading-text').textContent = msg; $('#loading').hidden = false; }
 function stopLoading() { $('#loading').hidden = true; }
@@ -5531,6 +5767,7 @@ function prepararAbrir() {
   }
   $('#btn-abrir').hidden = !moviles.length;
   if (!moviles.length && abrirMode) setAbrir(false);
+  if (typeof cbCeluPintar === 'function') { celuUlt = ''; cbCeluPintar(); }   // Cerebrus: celular (aparece "Abrir")
 }
 // eje y ángulo de una puerta según el lado de la bisagra (también al cambiar la mano)
 function armarGiro(mv) {
@@ -5603,6 +5840,7 @@ function tocarMovil(p, todoElMueble) {
 function cerrarTodo() { for (const m of moviles) m.obj = 0; animarMoviles(); pintarAbrirChip(); }
 function pintarAbrirChip() {
   const chip = $('#abrir-chip'); if (!chip) return;
+  if (typeof cbCeluPintar === 'function') cbCeluPintar();   // Cerebrus: celular
   chip.hidden = !abrirMode;
   if (!abrirMode) return;
   const abiertos = moviles.filter((m) => m.obj).length;

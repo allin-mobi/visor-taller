@@ -6784,6 +6784,11 @@ function tpVistaSVG(v, nro, total) {
         ftinH: rs.filter((x) => x.n === 'FTIN' && x.r.v1 - x.r.v0 <= 25 && x.r.d1 - x.r.d0 > 25).sort((a, b) => a.r.v0 - b.r.v0),
         ftinV: rs.filter((x) => x.n === 'FTIN' && x.r.d1 - x.r.d0 <= 25 && x.r.v1 - x.r.v0 > 25 && x.r.v1 - x.r.v0 <= 200),
       };
+      // Cerebrus (Coco 03/12): P = la profundidad de la PIEZA (lateral más alto; si no hay, el piso o el TP), medida en la
+      // pieza misma y no según cómo cae la línea de corte
+      const lats = [...q.r].filter(([p]) => N(p) === 'LAT').sort((a, b) => (b[1].v1 - b[1].v0) - (a[1].v1 - a[1].v0));
+      const pz = lats[0] ? lats[0][0] : piso ? [...q.r].find(([, r]) => r === piso.r)[0] : null;
+      if (pz) { const b = tpXY([pz]), dx = b.x1 - b.x0, dy = b.y1 - b.y0; I.prof = lats[0] ? Math.max(dx, dy) : piso.r.d1 - piso.r.d0; }
       const us = [...(I.ancho || []), ...I.lateTodos.flat()];
       I.u0 = us.length ? Math.min(...us) : q.U0; I.u1 = us.length ? Math.max(...us) : q.U1;
       return (q._info = I);
@@ -6817,18 +6822,18 @@ function tpVistaSVG(v, nro, total) {
       // centrado en el piso / techo del módulo (Coco 02/12): un frentín estirado o un lateral no lo corren
       const pt = c.m.pieces.filter((p) => /^(PISO|BASE|TP|TECH|TECHO)\b/i.test(p.name)).map((p) => c.r.get(p));
       const cu0 = pt.length ? Math.min(...pt.map((r) => r.u0)) : c.U0, cu1 = pt.length ? Math.max(...pt.map((r) => r.u1)) : c.U1;
-      const cx = Xu((cu0 + cu1) / 2), w = c.m.codigo.length * 1.75 + 2.4;
+      const cx = Xu((cu0 + cu1) / 2), w = c.m.codigo.length * 2.3 + 3.2;   // Coco 03/12: burbuja más grande
       if ((cu1 - cu0) / e < w * 0.7) continue;
       // Cerebrus (Coco 03/12): con cotas, el código y la profundidad del piso (P) van AFUERA del dibujo, uno al lado del otro:
       // bajos y columnas debajo de la cota del piso · alacenas arriba de la cota de arriba (adentro empastaban el corte)
-      const ps = cotas && tpInfo(c).piso, tx = ps ? 'P ' + tpN(ps.r.d1 - ps.r.d0) : '', wp = tx ? tx.length * 1.8 + 1.6 : 0;
+      const ps = cotas && tpInfo(c), tx = ps && ps.prof ? 'P ' + tpN(ps.prof) : '', wp = tx ? tx.length * 1.8 + 1.6 : 0;
       const alto = c.V0 - piso >= 250, wt = w + (wp ? wp + 1 : 0);
       let cy = !cotas ? Yv((c.V0 + c.V1) / 2) : alto ? Yv(V1) - 17.5 : Yv(piso) + 13;
-      const paso = 5, dir = cotas && alto ? -1 : 1;
+      const paso = 6.2, dir = cotas && alto ? -1 : 1;
       while (puestas.some((q) => Math.abs(q[0] - cx) < (q[2] + wt) / 2 + 0.8 && Math.abs(q[1] - cy) < paso - 0.2)) cy += dir * paso;   // dos muebles en el mismo lugar: uno debajo (o arriba) del otro
       puestas.push([cx, cy, wt]);
       const gx = cx - wt / 2 + w / 2;   // el código a la izquierda, la P a su derecha
-      et += `<rect x="${(gx - w / 2).toFixed(2)}" y="${(cy - 2.1).toFixed(2)}" width="${w.toFixed(2)}" height="4.2" rx="2.1"/>` + T(gx, cy + 1.05, c.m.codigo, 'text-anchor="middle"');
+      et += `<rect x="${(gx - w / 2).toFixed(2)}" y="${(cy - 2.7).toFixed(2)}" width="${w.toFixed(2)}" height="5.4" rx="2.7"/>` + T(gx, cy + 1.2, c.m.codigo, 'text-anchor="middle"');
       if (tx) {   // en su cartelito blanco (se imprime en blanco y negro)
         const px = gx + w / 2 + 1;
         prof += `<rect class="fondo" x="${px.toFixed(2)}" y="${(cy - 1.95).toFixed(2)}" width="${wp.toFixed(2)}" height="3.9" rx=".6"/>` + T(px + wp / 2, cy + 1.0, tx, 'text-anchor="middle"');
@@ -7015,7 +7020,7 @@ const TP_CSS = `
 .tp-svg .dib rect.art{fill:none;stroke:#98a2b3;stroke-width:.15;stroke-dasharray:1 .6}
 .tp-svg .dib line.piso{stroke:#1d2939;stroke-width:.45}
 .tp-svg .etq rect{fill:#fff;stroke:#1d2939;stroke-width:.2}
-.tp-svg .etq text{font:700 2.5px var(--font-label,sans-serif)}
+.tp-svg .etq text{font:700 3.3px var(--font-label,sans-serif)}
 .tp-nueva{display:block;width:calc(100% - 8px);margin:6px 4px 4px;text-align:center}
 .tp-fila.vista button{font-weight:600}
 .tp-fila button.tp-vborrar{flex:none;width:30px;height:30px;padding:0;align-items:center;justify-content:center;border-radius:6px;color:var(--muted);font-size:14px;font-weight:600}

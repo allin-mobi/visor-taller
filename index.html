@@ -6506,7 +6506,8 @@ function tpCotasPlacard(items, o) {
   const { X, Y, W, H, top, sinHojas, T, dimH, dimV, cadena, e } = o;
   const de = (re) => items.filter(({ p, r }) => r && re.test(nt(p)));
   const verts = de(/^VERT\b/i), ints = de(/^INT\b/i), tps = de(/^TP\b/i).filter(({ r }) => r.v1 - r.v0 <= 40);
-  let c = dimH(X(0), X(W), top - 12.4, tpN(W), top - 0.6);
+  // en las vistas por corte (o.vista) el total y las alturas de la derecha los pone la vista (no se pisan con el mueble de al lado)
+  let c = o.vista ? '' : dimH(X(0), X(W), top - 12.4, tpN(W), top - 0.6);
   // Cerebrus (Coco 03/12): arriba, MINIFIX: desde la punta de afuera de cada TP de arriba hasta el CENTRO de cada divisor que
   // tiene debajo (el eje de la perforación), con "M". Los verticales de las puntas (minifix a medio espesor) no se acotan.
   const techos = tps.filter(({ r }) => r.v0 > Math.min(...tps.map((t) => t.r.v0)) + 100);
@@ -6531,8 +6532,7 @@ function tpCotasPlacard(items, o) {
   const vt = [...verts].sort((a, b) => (b.r.v1 - b.r.v0) - (a.r.v1 - a.r.v0))[0];
   const vs = [0, H, ...(pisos[0] ? [pisos[0].r.v0, pisos[0].r.v1] : []), ...(vt ? [vt.r.v0, vt.r.v1] : []), ...(techo ? [techo.r.v0, techo.r.v1] : [])];
   const finos = [pisos[0], techo].filter(Boolean).map(({ r }) => [Math.round(r.v0 * 2) / 2, Math.round(r.v1 * 2) / 2]);
-  c += cadena(vs, Y, X(W) + 5, true, finos);
-  c += dimV(Y(H), Y(0), X(W) + 12, tpN(H));
+  if (!o.vista) { c += cadena(vs, Y, X(W) + 5, true, finos); c += dimV(Y(H), Y(0), X(W) + 12, tpN(H)); }
   if (!sinHojas) return c;
   const refDe = (u) => { const t = pisos.find(({ r }) => r.u0 - 1 <= u && r.u1 + 1 >= u); return t ? t.r.v0 : pisoV; };
   // cota acumulada desde abajo del piso: una línea con el origen (circulito), una marca por altura y el número debajo de la pieza
@@ -7130,6 +7130,14 @@ function tpVistaSVG(v, nro, total) {
     if (cotas) {
       const vis = X.muebles.filter((c) => c.vis), dePiso = vis.filter((c) => c.V0 - piso < 250), altos = vis.filter((c) => c.V0 - piso >= 250);
       let c = '';
+      // Cerebrus (Coco 03/12): los PLACARES a la vista llevan las mismas cotas que su hoja (anchos de TP, "M" de minifix y, sin
+      // puertas, estantes, "R", internos, huecos y cajones), en las medidas del mueble; el total y las alturas las pone la vista
+      const esPlac = (q) => q._pl ?? (q._pl = tpEsPlacard([...q.r].map(([p, r]) => ({ p, r }))));
+      const placs = vis.filter(esPlac);
+      for (const q of placs) {
+        const items = [...q.r].filter(([p]) => !sinHojas || !tpEsHoja(p)).map(([p, r]) => ({ p, r: { ...r, u0: r.u0 - q.U0, u1: r.u1 - q.U0, v0: r.v0 - q.V0, v1: r.v1 - q.V0 } }));
+        c += tpCotasPlacard(items, { X: (u) => Xu(u + q.U0), Y: (z) => Yv(z + q.V0), W: q.U1 - q.U0, H: q.V1 - q.V0, top: Yv(q.V1), sinHojas, T, dimH, dimV, cadena, e, vista: true });
+      }
       if (vis.length) {
         // Cerebrus (Coco 03/12): cadenas con el ancho del PISO de cada bajo/columna (alacenas: lat + TP + lat) y el espesor
         // de cada lateral externo; el total va de punta a punta de esos cuerpos (un frentín estirado no lo agranda)
@@ -7137,13 +7145,13 @@ function tpVistaSVG(v, nro, total) {
         const puntos = (qs) => qs.flatMap((q) => { const I = tpInfo(q); return [I.u0, I.u1, ...(I.ancho || []), ...I.cortes, ...I.lateTodos.flat()]; });
         const finos = (qs) => qs.flatMap((q) => tpInfo(q).late);
         if (altos.length) c += cadena(puntos(altos), Xu, Yv(V1) - 6, false, finos(altos));
-        c += dimH(Xu(MU0), Xu(MU1), Yv(V1) - (altos.length ? 12 : 6), tpN(MU1 - MU0), Yv(V1) - 0.6);
+        c += dimH(Xu(MU0), Xu(MU1), Yv(V1) - (altos.length || placs.length ? 12.4 : 6), tpN(MU1 - MU0), Yv(V1) - 0.6);
         if (dePiso.length) c += cadena([MU0, MU1, ...puntos(dePiso)], Xu, Yv(piso) + 6, false, finos(dePiso));
         // adentro de cada mueble, contra su costado izquierdo: el alto del cuerpo (piso + lateral + techo; alacenas con el EBA)
         // y, en los bajos, las fajas verticales de los frentines y lo que hay del piso (cara de arriba) a la placa del frentín de abajo
         for (const q of vis) {
           const I = tpInfo(q);
-          if (!I.alto || !I.ancho || (I.ancho[1] - I.ancho[0]) / e < 8) continue;
+          if (esPlac(q) || !I.alto || !I.ancho || (I.ancho[1] - I.ancho[0]) / e < 8) continue;   // el placard ya tiene las suyas
           const xa = Xu(I.ancho[0]) + 3.6, xb = xa + 4.6;   // el número va a la izquierda de su línea: que no pise el lateral
           c += dimV(Yv(I.alto[1]), Yv(I.alto[0]), xa, tpN(I.alto[1] - I.alto[0]));
           if (!sinHojas) continue;   // Coco 03/12: las medidas de los frentines solo en la vista sin puertas ni frentes (con puertas no se ven)
@@ -7157,8 +7165,16 @@ function tpVistaSVG(v, nro, total) {
       const vs = [piso, V1];
       for (const q of dePiso) { vs.push(q.V1); if (q.m.zoc) vs.push(q.V0 + q.m.zoc); }
       for (const q of altos) vs.push(q.V0, q.V1);
+      // placard: piso · vertical (alto total) · techo, como a la derecha de su hoja (los 18 de piso y techo con número)
+      const finosV = [];
+      for (const q of placs) {
+        const de = (re) => [...q.r].filter(([p, r]) => re.test(nt(p)) && r.v1 - r.v0 <= 40).map(([, r]) => r);
+        const tps = de(/^TP\b/i), vt = [...q.r].filter(([p]) => /^VERT\b/i.test(nt(p))).map(([, r]) => r).sort((a, b) => (b.v1 - b.v0) - (a.v1 - a.v0))[0];
+        if (tps.length) { const lo = tps.reduce((a, b) => (b.v0 < a.v0 ? b : a)), hi = tps.reduce((a, b) => (b.v1 > a.v1 ? b : a)); vs.push(lo.v0, lo.v1, hi.v0, hi.v1); for (const t of [lo, hi]) finosV.push([Math.round(t.v0 * 2) / 2, Math.round(t.v1 * 2) / 2]); }
+        if (vt) vs.push(vt.v0, vt.v1);
+      }
       for (const t of todos) if (!t.c && /^mesadas?/i.test(tpCapa(t.p))) vs.push(t.r.v0, t.r.v1);
-      c += cadena(vs.filter((z) => z >= piso - 0.5 && z <= V1 + 0.5), Yv, Xu(U1) + 6, true);
+      c += cadena(vs.filter((z) => z >= piso - 0.5 && z <= V1 + 0.5), Yv, Xu(U1) + 6, true, finosV);
       c += dimV(Yv(V1), Yv(piso), Xu(U1) + 14, tpN(V1 - piso));
       svg += `<g class="cota">${c}${prof}</g>`;
     }

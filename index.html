@@ -5680,6 +5680,9 @@ function prepararAbrir() {
           if (RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) continue;
           const qb = cajaDe(q);
           if (qb.d[wa] > 25 * U || solapa(t0, t1, qb.mn[ta], qb.mx[ta]) <= 0 || solapa(z0, z1, qb.mn[2], qb.mx[2]) < 0.5 * (z1 - z0)) continue;
+          // solo las tablas que arrancan pegadas a la puerta (las de su mueble y el de al lado); en una isla, los laterales
+          // del mueble de atrás (espalda con espalda) no cuentan (Coco 02/12, B8 de Berce abría las dos de mano derecha)
+          if (g.s > 0 ? qb.mx[ta] < b.mn[ta] - 60 * U : qb.mn[ta] > b.mx[ta] + 60 * U) continue;
           const a0 = Math.max(w0, qb.mn[wa]), a1 = Math.min(w1, qb.mx[wa]); if (a1 > a0) tramos.push([a0, a1]);
         }
         tramos.sort((x, y) => x[0] - y[0]);
@@ -5701,6 +5704,7 @@ function prepararAbrir() {
         if (!lado) {   // el mueble que tiene detrás: la bisagra del lado que da al costado
           const t0 = g.s > 0 ? b.mn[ta] - 700 * U : b.mx[ta] + 10 * U, t1 = g.s > 0 ? b.mn[ta] - 10 * U : b.mx[ta] + 700 * U;
           const atras = todo.filter((q) => { if (q === p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) return false; const qb = cajaDe(q); if (envuelve(qb, b)) return false;
+            if (g.s > 0 ? qb.mx[ta] < b.mn[ta] - 60 * U : qb.mn[ta] > b.mx[ta] + 60 * U) return false;   // solo su mueble (lo que arranca pegado a la puerta), no el respaldo de una isla
             return solapa(t0, t1, qb.mn[ta], qb.mx[ta]) > 0 && solapa(b.mn[wa], b.mx[wa], qb.mn[wa], qb.mx[wa]) > 0 && solapa(b.mn[2], b.mx[2], qb.mn[2], qb.mx[2]) > 0; });
           const cuerpo = unirCajas(atras);
           if (cuerpo) { const gi = izqDe(b) - izqDe(cuerpo), gd = derDe(cuerpo) - derDe(b); if (Math.abs(gi - gd) > 20 * U) lado = gi < gd ? 'izq' : 'der'; }
@@ -5929,7 +5933,7 @@ const TP_FUERA = /^(paredes?|piso|techo|ventanas?|mesadas?|banquinas?|led|artef)
 const TP_CODIGO = /^[A-ZÑ]{1,4}\d{1,3}[A-Z]?$/i;
 const TP_ORDEN = [/^LAT\b/i, /^(PISO|BASE)\b/i, /^(TP|TECH|TECHO)\b/i, /^(TRAV|EBA)\b/i, /^EST\b/i, /^(DIV|INT|DIVISOR)\b/i, /^CIEGO\b/i, /^FDO\b(?!.*CAJ)/i,
   /^ZOC\b/i, /^LATE\b/i, /^COLG\b/i, /^PTA\b/i, /^FTE\b/i, /^FTIN\b/i, /CAJ|CAJON/i];
-const tp = { op: { frente: true, corte: true, interior: true, cotas: true, despiece: true, herrajes: true, notas: true }, muebles: [], actual: 0, fuera: new Set(), titulo: '', vistas: [], vista: -1, planta: null };
+const tp = { op: { puertas: true, frente: true, corte: true, interior: true, cotas: true, despiece: true, herrajes: true, notas: true }, muebles: [], actual: 0, fuera: new Set(), titulo: '', vistas: [], vista: -1, planta: null };
 const tpCapa = (p) => (model.layers[p.layer] && model.layers[p.layer].name) || '';
 const tpN = (v) => String(Math.round(v));
 function tpCaja(p) { const b = cajaDe(p), k = model.toMM || 1; return { mn: b.mn.map((v) => v * k), mx: b.mx.map((v) => v * k) }; }
@@ -6019,6 +6023,7 @@ function tpPrepararMueble(m) {
 }
 
 const tpEsFrente = (p) => /^(PTA|FTE|FTIN)\b/i.test(p.name);
+const tpEsHoja = (p) => /^(PTA|FTE)\b/i.test(p.name) || !!(p.movil && p.movil.pieces[0] === p);   // Cerebrus: puertas y frentes de cajón (el frentín fijo no)
 const tpOrden = (n) => { const i = TP_ORDEN.findIndex((re) => re.test(n)); return i < 0 ? 99 : i; };
 function tpDespiece(m) {
   const filas = new Map();
@@ -6111,11 +6116,13 @@ function tpHojaSVG(m, nro, total) {
   const { T, dimH, dimV, cadena } = tpTrazos();
   const top = 40;   // arriba del mueble
   const Y = (v) => top + (H - v) / e;
-  const piezas = m.pieces.map((p) => ({ p, r: m.r.get(p) }));
+  const piezasTodas = m.pieces.map((p) => ({ p, r: m.r.get(p) })), piezas = piezasTodas;
   let x0 = 8, svg = '';
   // ── VISTA DE FRENTE ──
   if (op.frente) {
     const X = (u) => x0 + u / e;
+    // Cerebrus (Coco 02/12): "Puertas y frentes" apagado → la vista de frente sale sin puertas ni frentes de cajón (se ve el interior)
+    const sinHojas = !op.puertas, piezas = sinHojas ? piezasTodas.filter(({ p }) => !tpEsHoja(p)) : piezasTodas;
     let g = '';
     for (const { p, r } of [...piezas].sort((a, b) => a.r.d1 - b.r.d1 || a.r.d0 - b.r.d0)) {
       const w = (r.u1 - r.u0) / e, h = (r.v1 - r.v0) / e;
@@ -6138,17 +6145,19 @@ function tpHojaSVG(m, nro, total) {
     let sim = '';
     for (const { p, r } of piezas) {
       const mv = p.movil;
-      if (!mv || mv.tipo !== 'gira' || mv.pieces[0] !== p) continue;
+      if (sinHojas || !mv || mv.tipo !== 'gira' || mv.pieces[0] !== p) continue;
       const a = X(r.u0), b = X(r.u1), c = Y(r.v1), d = Y(r.v0), mx = (a + b) / 2, my = (c + d) / 2;
       const ap = mv.lado === 'izq' ? [b, my, a, c, a, d] : mv.lado === 'der' ? [a, my, b, c, b, d] : mv.lado === 'arriba' ? [mx, d, a, c, b, c] : [mx, c, a, d, b, d];
       sim += `<polyline points="${ap[2].toFixed(2)},${ap[3].toFixed(2)} ${ap[0].toFixed(2)},${ap[1].toFixed(2)} ${ap[4].toFixed(2)},${ap[5].toFixed(2)}"/>`;
     }
-    svg += `<text class="tit" x="${x0}" y="24">VISTA DE FRENTE</text><g class="dib">${g}</g><g class="hid">${hid}</g><g class="sim">${sim}</g>`;
+    svg += `<text class="tit" x="${x0}" y="24">VISTA DE FRENTE${sinHojas ? ' · SIN PUERTAS NI FRENTES' : ''}</text><g class="dib">${g}</g><g class="hid">${hid}</g><g class="sim">${sim}</g>`;
     if (cotas) {
       let c = '';
       c += dimH(X(0), X(W), top - 6, tpN(W), top - 0.6);
       // alturas: zócalo y cada frente (y las juntas, sin número)
-      const fr = piezas.filter(({ p }) => tpEsFrente(p) || /^ZOC\b/i.test(p.name));
+      const fr = sinHojas
+        ? piezas.filter(({ p, r }) => /^ZOC\b/i.test(p.name) || (r.v1 - r.v0 <= 30 && r.u1 - r.u0 > 100) || (p.movil && p.movil.tipo === 'sale'))   // sin frentes: estantes, piso, techo y cajas de cajón
+        : piezas.filter(({ p }) => tpEsFrente(p) || /^ZOC\b/i.test(p.name));
       const vs = [0, H, m.zoc, ...fr.flatMap(({ r }) => [r.v0, r.v1])].filter((v) => v >= 0 && v <= H);
       if (vs.length > 2) c += cadena(vs, Y, X(W) + 5, true);
       c += dimV(Y(H), Y(0), X(W) + (vs.length > 2 ? 12 : 5), tpN(H));
@@ -6434,7 +6443,8 @@ function tpVistaSVG(v, nro, total) {
   const X = tpArmarVista(v), cotas = tp.op.cotas;
   const fecha = new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const todos = [];
-  for (const c of X.muebles) for (const [p, r] of c.r) todos.push({ p, r, c });
+  const sinHojas = !!v.sinPuertas;   // Cerebrus (Coco 02/12): vista sin puertas ni frentes de cajón
+  for (const c of X.muebles) for (const [p, r] of c.r) if (!sinHojas || !tpEsHoja(p)) todos.push({ p, r, c });
   for (const s of X.sueltas) todos.push({ p: s.p, r: s.r, c: null });
   let svg = '', side = '';
   let e = 20;
@@ -6458,7 +6468,7 @@ function tpVistaSVG(v, nro, total) {
     // abertura de las puertas de los muebles que se ven de frente (salen de la bisagra y se juntan del lado que abre)
     let sim = '';
     for (const c of X.muebles) {
-      if (!c.vis) continue;
+      if (!c.vis || sinHojas) continue;
       for (const p of c.m.pieces) {
         const mv = p.movil;
         if (!mv || mv.tipo !== 'gira' || mv.pieces[0] !== p || !mv.g) continue;
@@ -6478,7 +6488,7 @@ function tpVistaSVG(v, nro, total) {
     for (const c of X.muebles) {
       if (!c.vis) continue;
       // centrado en el piso / techo del módulo (Coco 02/12): un frentín estirado o un lateral no lo corren
-      const pt = c.m.pieces.filter((p) => /^(PISO|BASE|TP|TECH|TECHO)/i.test(p.name)).map((p) => c.r.get(p));
+      const pt = c.m.pieces.filter((p) => /^(PISO|BASE|TP|TECH|TECHO)\b/i.test(p.name)).map((p) => c.r.get(p));
       const cu0 = pt.length ? Math.min(...pt.map((r) => r.u0)) : c.U0, cu1 = pt.length ? Math.max(...pt.map((r) => r.u1)) : c.U1;
       const cx = Xu((cu0 + cu1) / 2), w = c.m.codigo.length * 1.75 + 2.4;
       let cy = Yv((c.V0 + c.V1) / 2);
@@ -6487,7 +6497,7 @@ function tpVistaSVG(v, nro, total) {
       puestas.push([cx, cy, w]);
       et += `<rect x="${(cx - w / 2).toFixed(2)}" y="${(cy - 2.1).toFixed(2)}" width="${w.toFixed(2)}" height="4.2" rx="2.1"/>` + T(cx, cy + 1.05, c.m.codigo, 'text-anchor="middle"');
     }
-    svg += `<text class="tit" x="8" y="20">VISTA ${esc(v.nombre.toUpperCase())}</text><g class="dib">${g}</g><g class="sim">${sim}</g><g class="etq">${et}</g>`;
+    svg += `<text class="tit" x="8" y="20">VISTA ${esc(v.nombre.toUpperCase())}${sinHojas ? ' · SIN PUERTAS NI FRENTES' : ''}</text><g class="dib">${g}</g><g class="sim">${sim}</g><g class="etq">${et}</g>`;
     if (cotas) {
       const vis = X.muebles.filter((c) => c.vis), dePiso = vis.filter((c) => c.V0 - piso < 250), altos = vis.filter((c) => c.V0 - piso >= 250);
       let c = '';
@@ -6546,7 +6556,7 @@ function tpVistaSVG(v, nro, total) {
 // ── las vistas quedan guardadas en esta compu, por plano ──
 const tpClaveVistas = () => 'iris-vistas:' + (tp.archivo || '') + ':' + (model ? model.pieces.length : 0);
 function tpCargarVistas() { try { const a = JSON.parse(localStorage.getItem(tpClaveVistas()) || '[]'); tp.vistas = Array.isArray(a) ? a.filter((v) => v && v.a && v.b) : []; } catch (e) { tp.vistas = []; } }
-function tpGuardarVistas() { try { localStorage.setItem(tpClaveVistas(), JSON.stringify(tp.vistas.map(({ id, nombre, a, b, lado, prof }) => ({ id, nombre, a, b, lado, prof })))); } catch (e) { /* nada */ } }
+function tpGuardarVistas() { try { localStorage.setItem(tpClaveVistas(), JSON.stringify(tp.vistas.map(({ id, nombre, a, b, lado, prof, sinPuertas }) => ({ id, nombre, a, b, lado, prof, sinPuertas: !!sinPuertas })))); } catch (e) { /* nada */ } }
 function tpNombreVista() { let i = 1; while (tp.vistas.some((v) => v.nombre === 'Corte ' + i)) i++; return 'Corte ' + i; }
 
 // ── marcar el corte en la planta (pantalla) ──
@@ -6687,7 +6697,9 @@ tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <i
       <button class="btn small" type="button" id="tp-vauto">Profundidad automática</button>
       <button class="btn small" type="button" id="tp-vgirar">⇄ Mirar del otro lado</button>
       <button class="btn small" type="button" id="tp-vmarcar">✎ Marcar el corte de nuevo</button>
+      <button class="btn small" type="button" id="tp-vduplicar">⧉ Duplicar esta vista</button>
       <button class="btn small" type="button" id="tp-vquitar">🗑 Borrar esta vista</button>
+      <label><input type="checkbox" id="tp-vpuertas"> Puertas y frentes de cajón</label>
       <label><input type="checkbox" data-op="cotas"> Cotas automáticas</label>
       <p>Se ve lo que hay detrás de la línea naranja, mirando hacia donde apuntan las flechas, hasta la profundidad. Entran los muebles cuyo centro cae dentro de la línea; lo que la línea corta sale en gris.</p>
       <p>Las vistas quedan guardadas en esta compu para este plano.</p>
@@ -6695,6 +6707,7 @@ tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <i
     <div id="tp-mop" style="display:flex;flex-direction:column;gap:9px">
     <h4>Qué lleva cada hoja</h4>
     <label><input type="checkbox" data-op="frente"> Vista de frente</label>
+    <label style="padding-left:24px"><input type="checkbox" data-op="puertas"> con puertas y frentes de cajón</label>
     <label><input type="checkbox" data-op="corte"> Corte lateral</label>
     <label><input type="checkbox" data-op="interior"> Interior punteado (cajones, estantes)</label>
     <label><input type="checkbox" data-op="cotas"> Cotas automáticas</label>
@@ -6714,7 +6727,7 @@ function tpPintarLista() {
   tp.vistas.forEach((v, i) => {
     const n = tpArmarVista(v).muebles.filter((c) => c.vis).length;
     h += `<div class="tp-fila vista${i === tp.vista ? ' on' : ''}"><input type="checkbox" data-tp-vin="${i}" ${tp.fuera.has(v.id) ? '' : 'checked'} aria-label="Imprimir ${esc(v.nombre)}">` +
-      `<button type="button" data-tp-vista="${i}">${esc(v.nombre)}<small>${n} ${n === 1 ? 'mueble' : 'muebles'} · prof. ${tpN(v.prof || 0)}</small></button>` +
+      `<button type="button" data-tp-vista="${i}">${esc(v.nombre)}<small>${n} ${n === 1 ? 'mueble' : 'muebles'} · prof. ${tpN(v.prof || 0)}${v.sinPuertas ? ' · sin puertas' : ''}</small></button>` +
       `<button type="button" class="tp-vborrar" data-tp-vborrar="${i}" title="Borrar esta vista" aria-label="Borrar ${esc(v.nombre)}">✕</button></div>`;
   });
   h += `<button class="btn small tp-nueva" type="button" id="tp-vnueva">+ Nueva vista por corte</button>`;
@@ -6734,7 +6747,7 @@ function tpPintarHoja() {
   const lista = tpPaginas(), nro = Math.max(1, lista.indexOf(v || m) + 1);
   $('#tp-hoja').innerHTML = v ? tpVistaSVG(v, nro, lista.length || 1) : m ? tpHojaSVG(m, nro, lista.length || 1) : '';
   $('#tp-vop').hidden = !v; $('#tp-mop').hidden = !!v;
-  if (v) { const a = document.activeElement; if (a !== $('#tp-vnom')) $('#tp-vnom').value = v.nombre; if (a !== $('#tp-vprof')) $('#tp-vprof').value = tpN(v.prof || 0); }
+  if (v) { const a = document.activeElement; if (a !== $('#tp-vnom')) $('#tp-vnom').value = v.nombre; if (a !== $('#tp-vprof')) $('#tp-vprof').value = tpN(v.prof || 0); $('#tp-vpuertas').checked = !v.sinPuertas; }
 }
 function abrirPlanosTaller() {
   if (!model || !model.pieces || !model.pieces.length) { toast('Primero abrí un plano.', 'error'); return; }
@@ -6768,6 +6781,10 @@ tpEl.addEventListener('click', (e) => {
   if (va && e.target.closest('#tp-vmarcar')) { tpAbrirPlanta(tp.vista); return; }
   if (va && e.target.closest('#tp-vgirar')) { va.lado = -va.lado; va.prof = tpProfAuto(va); tpGuardarVistas(); tpPintarLista(); tpPintarHoja(); return; }
   if (va && e.target.closest('#tp-vauto')) { va.prof = tpProfAuto(va); tpGuardarVistas(); tpPintarLista(); tpPintarHoja(); return; }
+  if (va && e.target.closest('#tp-vduplicar')) {   // Cerebrus: la misma vista otra vez (p. ej. una con puertas y otra sin)
+    const nv = { ...va, a: [...va.a], b: [...va.b], id: 'v' + Date.now().toString(36), nombre: va.nombre + (va.sinPuertas ? ' (con puertas)' : ' (sin puertas)'), sinPuertas: !va.sinPuertas };
+    tp.vistas.splice(tp.vista + 1, 0, nv); tp.vista++; tpGuardarVistas(); tpPintarLista(); tpPintarHoja(); return;
+  }
   if (va && e.target.closest('#tp-vquitar')) { tpBorrarVista(tp.vista); return; }
   if (e.target.closest('#tp-cerrar')) cerrarPlanosTaller();
   else if (e.target.closest('#tp-imprimir')) imprimirPlanosTaller();
@@ -6776,6 +6793,7 @@ tpEl.addEventListener('change', (e) => {
   const c = e.target;
   if (c.dataset.tpIn != null) { const m = tp.muebles[+c.dataset.tpIn]; if (c.checked) tp.fuera.delete(m.id); else tp.fuera.add(m.id); tpPintarLista(); tpPintarHoja(); }
   else if (c.dataset.tpVin != null) { const v = tp.vistas[+c.dataset.tpVin]; if (c.checked) tp.fuera.delete(v.id); else tp.fuera.add(v.id); tpPintarLista(); tpPintarHoja(); }
+  else if (c.id === 'tp-vpuertas') { const v = tp.vistas[tp.vista]; if (v) { v.sinPuertas = !c.checked; tpGuardarVistas(); tpPintarLista(); tpPintarHoja(); } }
   else if (c.dataset.op) { tp.op[c.dataset.op] = c.checked; tpEl.querySelectorAll(`[data-op="${c.dataset.op}"]`).forEach((o) => { o.checked = c.checked; }); tpPintarHoja(); }
 });
 $('#tp-tit').addEventListener('input', (e) => { tp.titulo = e.target.value; tpPintarHoja(); });

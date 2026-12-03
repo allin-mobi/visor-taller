@@ -893,6 +893,11 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 10.5h8v3h-8"/><path d="M4 4v16"/></svg>
           <span class="tl">Herrajes</span>
         </button>
+        <!-- Cerebrus (03/12): tiras LED (se prenden y se apagan) -->
+        <button class="tool" type="button" id="btn-led" aria-pressed="true" hidden title="Prender o apagar las tiras LED">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="10" width="18" height="4" rx="1"/><path d="M7 7V5M12 7V4M17 7V5M7 17v2M12 17v3M17 17v2"/></svg>
+          <span class="tl">LED</span>
+        </button>
         <!-- lupita: abre una cajita para buscar piezas (la misma búsqueda que la lista del panel) -->
         <button class="tool" type="button" id="btn-search" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="search-pop" title="Buscar piezas por nombre, capa, mueble o nota">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
@@ -1788,7 +1793,11 @@ function showModel(m) {
     flat.computeVertexNormals();
     p.hex = p.color ? tone(p.color) : m.layers[p.layer].hex;
     p.baseMat = matFor(p.hex);
+    // Cerebrus (Coco 03/12): el vidrio se ve transparente y el LED encendido
+    p.esVid = esVidrio(p, m); p.esLed = !p.esVid && esLed(p, m);
+    if (p.esVid) p.baseMat = vidrioMat; else if (p.esLed) p.baseMat = ledMat;
     const mesh = new THREE.Mesh(flat, p.baseMat);
+    if (p.esLed) ledHalo(p, mesh, flat, m);
     mesh.userData.piece = p;
     const eg = new THREE.EdgesGeometry(flat, 25);
     p.edgePos = eg.attributes.position.array;   // pares de puntos: también los usan los imanes de Medir
@@ -1837,8 +1846,10 @@ function showModel(m) {
   refreshSelection();
   prepararAbrir();   // Cerebrus: puertas y cajones que se abren
   // Cerebrus (Coco 03/12): Puertas / Fondos también en los planos de Rhino (por el nombre; lo que abre cuenta como puerta o frente)
-  if (!m.cb) for (const p of m.pieces) { p.esPuerta = /^(PTA|FTE)\b/i.test(p.name); p.esFondo = /^FDO\b/i.test(p.name) && !/CAJ/i.test(p.name); }
-  for (const mv of moviles) mv.pieces[0].esPuerta = true;
+  if (!m.cb) for (const p of m.pieces) { p.esPuerta = /^(PTA|FTE)\b/i.test(nt(p)); p.esFondo = /^FDO\b/i.test(nt(p)) && !/CAJ/i.test(nt(p)); }
+  for (const mv of moviles) for (const q of (mv.tipo === 'sale' ? mv.pieces.slice(0, 1) : mv.pieces)) q.esPuerta = true;   // la puerta de vidrio: marco y vidrio
+  $('#btn-led').hidden = !m.pieces.some((p) => p.esLed);   // Cerebrus (03/12): tiras LED
+  verLed(ledVer);
   $('#filt-seg').hidden = !m.pieces.some((p) => p.esPuerta || p.esFondo);
   $('[data-filt="puertas"]').hidden = !m.pieces.some((p) => p.esPuerta);
   $('[data-filt="fondos"]').hidden = !m.pieces.some((p) => p.esFondo);
@@ -1947,7 +1958,7 @@ function setXray(on) {
 // material de cada pieza según selección, modo e impresión (al imprimir no se marca la selección)
 function meshMatOf(p) {
   if (!printing && sel.has(p.i)) return selMat;
-  return (printing ? printing.pen : penMode) ? penMat : p.baseMat;
+  return (printing ? printing.pen : penMode) ? (p.esVid ? penVidMat : penMat) : p.baseMat;   // Cerebrus: en Pen el vidrio sigue dejando ver
 }
 function edgeMatOf(p) {
   if (!printing && sel.has(p.i)) return selEdgeMat;
@@ -2529,7 +2540,7 @@ function setLayerColor(li, hex, remember = true) {
   for (const p of model.pieces) {
     if (p.layer !== li) continue;
     p.hex = hex || p.origHex;
-    p.baseMat = matFor(p.hex);
+    p.baseMat = p.esVid ? vidrioMat : p.esLed ? ledMat : matFor(p.hex);   // Cerebrus: el vidrio y el LED se ven siempre igual
     p.mesh.material = meshMatOf(p);
     p.row?.querySelector('.sw')?.style.setProperty('--c', p.hex);
   }
@@ -4664,6 +4675,7 @@ $('#btn-fit').addEventListener('click', fitAll);
 $('#btn-measure').addEventListener('click', () => setMeasure(!measuring));
 $('#btn-abrir').addEventListener('click', () => setAbrir(!abrirMode));   // Cerebrus
 $('#btn-herrajes').addEventListener('click', () => verHerrajes(!herrVer));   // Cerebrus
+$('#btn-led').addEventListener('click', () => verLed(!ledVer));   // Cerebrus (03/12)
 $('#abrir-cerrar-todo').addEventListener('click', () => cerrarTodo());
 $('#abrir-mano').addEventListener('click', () => cambiarMano());
 $('#abrir-pist').addEventListener('click', () => cambiarPiston());   // Cerebrus (Coco 03/12): alacena con pistones
@@ -5580,7 +5592,25 @@ function abrirModelo(m, opciones = {}) {
    Solo cambia cómo se ve: no se guarda, y al mandar el plano va cerrado.
    --------------------------------------------------------------------- */
 var abrirMode = false, moviles = [], abrirAnim = 0;   // (ultimoMovil: más abajo)
-const RE_PUERTA = /^PTA\b/i, RE_FRENTE = /^FTE\b/i, RE_CAJA = /^(LAT CAJ|FF CAJ|FDO CAJ|CAJON PISO)\b|^(LAT|FF)$/i,RE_NO_CUERPO = /^(LATE|ZOC|PTA|FTE)\b/i;
+// Cerebrus (Coco 03/12): nombre con el TIPO primero. Los planos de placares nombran "103 D1 PTA" (depto · mueble · pieza) y la
+// cocina "PTA B2": nt(p) = "PTA 103 D1", así las reglas que miran el tipo al principio andan con los dos. nombreCodigo = "103 D1"
+const TIPOS_PIEZA = /^(PTA|FTE|FTIN|LAT|LATE|PISO|TP|TECH|TECHO|BASE|FDO|FF|EST|ZOC|INT|VERT|EBA|CIEGO|COLG|CAJ|CAJON|TAPA|SUP|AJ|DIV|MAD\d*|VID\d*|PERF|BARRAL|ESP)$/i;
+function partesNombre(p) {
+  if (p._nt) return p._nt;
+  const t = String(p.name || '').trim().split(/\s+/), i = t.findIndex((w) => TIPOS_PIEZA.test(w));
+  return (p._nt = i > 0 ? { n: [...t.slice(i), ...t.slice(0, i)].join(' '), cod: t.slice(0, i).join(' ') } : { n: String(p.name || ''), cod: '' });
+}
+function nt(p) { return partesNombre(p).n; }
+const RE_PUERTA = /^PTA\b/i, RE_FRENTE = /^FTE\b/i, RE_CAJA = /^(LAT CAJ|FF CAJ|FDO CAJ|CAJON PISO)\b|^(LAT|FF)$/i,RE_NO_CUERPO = /^(LATE|ZOC|PTA|FTE|VID|LED)\b/i;
+// Cerebrus (Coco 03/12): PUERTA DE VIDRIO del script Nova = marco de aluminio ("PTA VID …", capa PERF) + vidrio ("VID …", capa
+// Vidrio). En un plano dibujado a mano, el marco suelto en la capa PERF (o VID18) también es puerta si es una placa parada. El vidrio
+// que queda adentro del marco se abre con él. LED = "LED INT / LED EXT …" o la capa LED (se ve encendido, botón LED).
+const capaDe = (p, mm) => { const M = mm || model; return (M && M.layers && M.layers[p.layer] && M.layers[p.layer].name) || ''; };
+const RE_NO_MARCO = /^(LATE?|TP|EST|FDO|COLG|ZOC|EBA|PISO|TECH|FTIN|FTE|CIEGO)\b/i;
+const esMarcoVid = (p, mm) => /^PTA VID\b/i.test(nt(p)) || (/^(PERF|VID18)$/i.test(capaDe(p, mm)) && !RE_NO_MARCO.test(nt(p)));
+const esVidrio = (p, mm) => /^VID\b/i.test(nt(p)) || /^vidrio$/i.test(capaDe(p, mm));
+const esLed = (p, mm) => /^LED\b/i.test(nt(p)) || /^LED$/i.test(capaDe(p, mm));
+const esHojaPuerta = (p) => RE_PUERTA.test(nt(p)) || esMarcoVid(p);
 const _abQ = new THREE.Quaternion(), _abO = new THREE.Vector3(), _abT = new THREE.Vector3(), _abM = new THREE.Matrix4();
 const etiqueta = (p, k) => { const r = (p.userText || []).find(([kk]) => String(kk).toLowerCase() === k); return r ? String(r[1]).trim().toLowerCase() : ''; };
 function cajaDe(p) {   // caja envolvente de la pieza, en las coordenadas de su dibujo
@@ -5642,7 +5672,7 @@ function prepararAbrir() {
     const porGrupo = new Map();
     for (const p of todo) { const k = conMod ? mk : (p.mueble || '#' + p.i); if (!porGrupo.has(k)) porGrupo.set(k, []); porGrupo.get(k).push(p); }
     const cuerpoDe = new Map();
-    for (const [k, ps] of porGrupo) cuerpoDe.set(k, unirCajas(ps.filter((p) => !RE_NO_CUERPO.test(p.name) && !(RE_CAJA.test(p.name) && /CAJ|CAJON/i.test(p.name)))));
+    for (const [k, ps] of porGrupo) cuerpoDe.set(k, unirCajas(ps.filter((p) => !RE_NO_CUERPO.test(nt(p)) && !(RE_CAJA.test(nt(p)) && /CAJ|CAJON/i.test(nt(p))))));
     const grupoDe = (p) => (conMod ? mk : (p.mueble || '#' + p.i));
     const placa = (p) => {
       const g = placaDe(p, U); if (!g) return null;
@@ -5654,7 +5684,17 @@ function prepararAbrir() {
     };
     const mismoPlano = (a, c, tol) => a.ta === c.ta && a.s === c.s && Math.abs(a.cara - c.cara) <= tol * U;
     // ── puertas ──
-    const puertas = todo.map((p) => (RE_PUERTA.test(p.name) ? { p, g: placa(p) } : null)).filter((x) => x && x.g);
+    const puertas = todo.map((p) => (esHojaPuerta(p) ? { p, g: placa(p) } : null)).filter((x) => x && x.g);
+    // Cerebrus (Coco 03/12): el vidrio que queda adentro del marco (con 3 mm de juego) se mueve con la puerta
+    const vidrios = todo.filter((q) => esVidrio(q));
+    const conVidrio = (mv) => {
+      const b = mv.g.b;
+      for (const q of vidrios) {
+        if (q.movil) continue;
+        const qb = cajaDe(q);
+        if ([0, 1, 2].every((k) => qb.mn[k] >= b.mn[k] - 3 * U && qb.mx[k] <= b.mx[k] + 3 * U)) { mv.pieces.push(q); q.movil = mv; mv.vidrio = true; }
+      }
+    };
     for (const { p, g } of puertas) {
       const abre = etiqueta(p, '_abre');
       if (/^(no|fija)/.test(abre)) continue;
@@ -5670,7 +5710,7 @@ function prepararAbrir() {
       if (vecina) {
         const vec = new THREE.Vector3(); vec.setComponent(wa, vecina.g.b.c[wa] - b.c[wa]);
         const mv = { tipo: 'corre', que: 'puerta', pieces: [p], g, vec, t: 0, obj: 0 };
-        moviles.push(mv); p.movil = mv; continue;
+        moviles.push(mv); p.movil = mv; conVidrio(mv); continue;
       }
       // de qué lado va la bisagra (Coco, 02/12): la etiqueta del script manda; si no, junto a otra puerta (misma altura,
       // mismo frente, a menos de 30 mm) va del otro lado, aunque haya un lateral o un interno en el medio; en el
@@ -5678,7 +5718,7 @@ function prepararAbrir() {
       const izqDe = (bb) => (r.getComponent(wa) > 0 ? bb.mn[wa] : -bb.mx[wa]), derDe = (bb) => (r.getComponent(wa) > 0 ? bb.mx[wa] : -bb.mn[wa]);
       let ladoCiego = '';
       for (const q of todo) {
-        if (!/^CIEGO\b/i.test(q.name)) continue;
+        if (!/^CIEGO\b/i.test(nt(q))) continue;
         const qb = cajaDe(q);
         if (!altoJunto(qb) || solapa(b.mn[wa] - 80 * U, b.mx[wa] + 80 * U, qb.mn[wa], qb.mx[wa]) <= 0 || Math.abs(qb.c[ta] - b.c[ta]) > 120 * U) continue;
         ladoCiego = (qb.c[wa] - b.c[wa]) * r.getComponent(wa) > 0 ? 'der' : 'izq'; break;
@@ -5692,7 +5732,7 @@ function prepararAbrir() {
         const t0 = g.s > 0 ? b.mn[ta] - 700 * U : b.mx[ta] + 1 * U, t1 = g.s > 0 ? b.mn[ta] - 1 * U : b.mx[ta] + 700 * U;
         const tramos = [];
         for (const q of todo) {
-          if (RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) continue;
+          if (esHojaPuerta(q) || RE_FRENTE.test(nt(q))) continue;
           const qb = cajaDe(q);
           if (qb.d[wa] > 25 * U || solapa(t0, t1, qb.mn[ta], qb.mx[ta]) <= 0 || solapa(z0, z1, qb.mn[2], qb.mx[2]) < 0.5 * (z1 - z0)) continue;
           // solo las tablas que arrancan pegadas a la puerta (las de su mueble y el de al lado); en una isla, los laterales
@@ -5718,7 +5758,7 @@ function prepararAbrir() {
         if (!lado && ladoCiego) lado = ladoCiego;
         if (!lado) {   // el mueble que tiene detrás: la bisagra del lado que da al costado
           const t0 = g.s > 0 ? b.mn[ta] - 700 * U : b.mx[ta] + 10 * U, t1 = g.s > 0 ? b.mn[ta] - 10 * U : b.mx[ta] + 700 * U;
-          const atras = todo.filter((q) => { if (q === p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) return false; const qb = cajaDe(q); if (envuelve(qb, b)) return false;
+          const atras = todo.filter((q) => { if (q === p || esHojaPuerta(q) || RE_FRENTE.test(nt(q))) return false; const qb = cajaDe(q); if (envuelve(qb, b)) return false;
             if (g.s > 0 ? qb.mx[ta] < b.mn[ta] - 60 * U : qb.mn[ta] > b.mx[ta] + 60 * U) return false;   // solo su mueble (lo que arranca pegado a la puerta), no el respaldo de una isla
             return solapa(t0, t1, qb.mn[ta], qb.mx[ta]) > 0 && solapa(b.mn[wa], b.mx[wa], qb.mn[wa], qb.mx[wa]) > 0 && solapa(b.mn[2], b.mx[2], qb.mn[2], qb.mx[2]) > 0; });
           const cuerpo = unirCajas(atras);
@@ -5727,16 +5767,16 @@ function prepararAbrir() {
         if (!lado) lado = 'der';
       }
       // alacena (puerta de hasta 1 m de alto, a 1 m o más del piso o con código A1, AI5…): se puede pasar a pistones
-      const alacena = lado === 'arriba' || (b.d[2] <= 1000 * U && (b.mn[2] - zPiso >= 1000 * U || /\sAI?\d/i.test(p.name)));
+      const alacena = lado === 'arriba' || (b.d[2] <= 1000 * U && (b.mn[2] - zPiso >= 1000 * U || /\sAI?\d/i.test(nt(p))));
       const ladoAuto = lado, aMano = aper[String(p.i)];
       if ((aMano === 'izq' || aMano === 'der') && lado !== 'abajo') lado = aMano;
       else if (aMano === 'arriba' && alacena) lado = 'arriba';
       const mv = { tipo: 'gira', que: 'puerta', pieces: [p], g, lado, ladoAuto, alacena, ladoCiego, t: 0, obj: 0 };
       armarGiro(mv);
-      moviles.push(mv); p.movil = mv;
+      moviles.push(mv); p.movil = mv; conVidrio(mv);
     }
     // ── cajones: el frente + TODO lo que tiene detrás y adentro (caja, piso, contrafrente, separadores…), se llame como se llame ──
-    const frentes = todo.map((p) => (RE_FRENTE.test(p.name) ? { p, g: placa(p), caja: [] } : null)).filter((x) => x && x.g);
+    const frentes = todo.map((p) => (RE_FRENTE.test(nt(p)) ? { p, g: placa(p), caja: [] } : null)).filter((x) => x && x.g);
     if (frentes.length) {
       for (const x of frentes) {   // hasta dónde llega el mueble detrás del frente (el fondo)
         const { b, ta, wa, s } = x.g;
@@ -5744,18 +5784,19 @@ function prepararAbrir() {
         x.dir = -s;   // hacia adentro
         let fondo = 0;
         for (const q of todo) {
-          if (q === x.p || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name)) continue;
+          if (q === x.p || esHojaPuerta(q) || RE_FRENTE.test(nt(q))) continue;
           const qb = cajaDe(q);
           if (solapa(b.mn[wa], b.mx[wa], qb.mn[wa], qb.mx[wa]) <= 0 || solapa(b.mn[2], b.mx[2], qb.mn[2], qb.mx[2]) <= 0) continue;
           if (qb.mn[wa] >= b.mn[wa] + 8 * U && qb.mx[wa] <= b.mx[wa] - 8 * U) continue;   // lo angosto puede ser la caja: el fondo lo da el mueble
           const cerca = x.dir > 0 ? qb.mn[ta] - x.atras : x.atras - qb.mx[ta], lejos = x.dir > 0 ? qb.mx[ta] - x.atras : x.atras - qb.mn[ta];
           if (cerca < -700 * U || cerca > 40 * U) continue;   // solo el mueble de este cajón (lo que arranca pegado al frente o lo rodea), no el de atrás
+          if (lejos < 100 * U) continue;   // un frentín (40 de fondo) no es el fondo del mueble (Coco 03/12: cajones de placard de Freire salían 24 mm)
           fondo = Math.max(fondo, Math.min(lejos, 800 * U));
         }
         x.fondo = fondo;
       }
       for (const q of todo) {
-        if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || /^(LATE|ZOC)\b/i.test(q.name)) continue;
+        if (q.movil || esHojaPuerta(q) || RE_FRENTE.test(nt(q)) || /^(LATE|ZOC)\b/i.test(nt(q))) continue;
         const qb = cajaDe(q);
         let elegido = null, dist = Infinity;
         for (const x of frentes) {
@@ -5852,7 +5893,7 @@ function herrLateral(cands, g, ea, borde, fdir, l0, l1, la, U) {
   const { b, ta, s } = g;
   let mejor = null, dist = 40 * U;
   for (const q of cands) {
-    if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || /^(FDO|ZOC|LATE)\b/i.test(q.name)) continue;
+    if (q.movil || esHojaPuerta(q) || RE_FRENTE.test(nt(q)) || /^(FDO|ZOC|LATE)\b/i.test(nt(q))) continue;
     const qb = cajaDe(q);
     if (qb.d[ea] > 30 * U || qb.d[ta] < 60 * U) continue;
     if (s > 0 ? (qb.mx[ta] < b.mn[ta] - 60 * U || qb.mn[ta] > b.mn[ta]) : (qb.mn[ta] > b.mx[ta] + 60 * U || qb.mx[ta] < b.mx[ta])) continue;
@@ -5927,7 +5968,7 @@ function herrajesCajon(mv, cands, U) {
   const latMueble = (cara, out, z0, z1, t0, t1, hasta = 30) => {   // el lateral del mueble del lado de afuera
     let mejor = null, dist = hasta * U;
     for (const q of cands) {
-      if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || /^(FDO|ZOC|LATE)\b/i.test(q.name)) continue;
+      if (q.movil || esHojaPuerta(q) || RE_FRENTE.test(nt(q)) || /^(FDO|ZOC|LATE)\b/i.test(nt(q))) continue;
       const qb = cajaDe(q);
       if (qb.d[wa] > 30 * U || qb.d[ta] < 150 * U || solapa(z0, z1, qb.mn[2], qb.mx[2]) <= 0) continue;
       if (solapa(Math.min(t0, t1), Math.max(t0, t1), qb.mn[ta], qb.mx[ta]) < 0.5 * Math.abs(t1 - t0)) continue;   // a la par del cajón (no la pata de una isla)
@@ -5990,6 +6031,29 @@ function verHerrajes(on) {
   herrVer = !!on;
   for (const h of herrajes) h.mesh.visible = herrVer;
   $('#btn-herrajes').setAttribute('aria-pressed', String(herrVer));
+  requestRender();
+}
+/* Cerebrus (Coco 03/12): VIDRIO Y LED. El vidrio (capa Vidrio / "VID …") se dibuja transparente; la tira LED (capa LED /
+   "LED INT / LED EXT …") brilla y tiene un halo suave alrededor. El botón LED las prende y las apaga (solo pantalla). */
+const vidrioMat = new THREE.MeshLambertMaterial({ color: 0xbfe0e8, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+const penVidMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide });
+const ledMat = new THREE.MeshLambertMaterial({ color: 0xfff6dc, emissive: 0xffd98a, side: THREE.DoubleSide });
+const ledHaloMat = new THREE.MeshBasicMaterial({ color: 0xffc85c, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
+let ledVer = true;
+function ledHalo(p, mesh, geo, m) {   // un halo: la caja de la tira agrandada 12 mm en sus dos lados finitos
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox, d = [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z], mx = Math.max(...d), u = 12 / (m.toMM || 1);
+  const h = new THREE.Mesh(new THREE.BoxGeometry(...d.map((v) => (v < 0.3 * mx ? v + 2 * u : v))), ledHaloMat);
+  bb.getCenter(h.position);
+  h.raycast = () => {}; h.renderOrder = 3; h.visible = ledVer;
+  mesh.add(h); p.halo = h;
+}
+function verLed(on) {
+  ledVer = !!on;
+  ledMat.emissive.set(ledVer ? 0xffd98a : 0x000000);
+  ledMat.color.set(ledVer ? 0xfff6dc : 0xa8a392);
+  for (const p of model?.pieces || []) if (p.halo) p.halo.visible = ledVer;
+  $('#btn-led').setAttribute('aria-pressed', String(ledVer));
   requestRender();
 }
 
@@ -6192,9 +6256,9 @@ function tpArmarMuebles() {
     const porCod = new Map();
     for (const p of model.pieces) {
       if (TP_FUERA.test(tpCapa(p))) continue;
-      const t = String(p.name || '').trim().split(/\s+/), ult = t[t.length - 1];
-      if (t.length < 2 || !TP_CODIGO.test(ult)) continue;
-      const cod = ult.toUpperCase();
+      const t = String(p.name || '').trim().split(/\s+/), ult = t[t.length - 1], antes = partesNombre(p).cod;
+      if (!antes && (t.length < 2 || !TP_CODIGO.test(ult))) continue;
+      const cod = (antes || ult).toUpperCase();
       if (!porCod.has(cod)) porCod.set(cod, []);
       porCod.get(cod).push(p);
     }
@@ -6203,7 +6267,8 @@ function tpArmarMuebles() {
       const raiz = (i) => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
       for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
         const a = bs[i], b = bs[j];
-        if ([0, 1, 2].every((k) => a.mn[k] <= b.mx[k] + 3 && b.mn[k] <= a.mx[k] + 3)) padre[raiz(i)] = raiz(j);
+        // hasta 50 mm de luz: la caja del cajón (correderas) y las corredizas (riel) no tocan el mueble (Coco 03/12, placares de Freire)
+        if ([0, 1, 2].every((k) => a.mn[k] <= b.mx[k] + 50 && b.mn[k] <= a.mx[k] + 50)) padre[raiz(i)] = raiz(j);
       }
       const grupos = new Map();
       ps.forEach((p, i) => { const r = raiz(i); if (!grupos.has(r)) grupos.set(r, []); grupos.get(r).push(p); });
@@ -6241,7 +6306,7 @@ function tpPrepararMueble(m) {
   if (mejor) [ta, s] = mejor[0].split(':').map(Number);
   else {
     const area = (b) => Math.max((b.mx[0] - b.mn[0]) * (b.mx[2] - b.mn[2]), (b.mx[1] - b.mn[1]) * (b.mx[2] - b.mn[2]));
-    const fdo = ps.filter((p) => /^FDO\b/i.test(p.name) && !/CAJ/i.test(p.name)).sort((a, b) => area(bs.get(b)) - area(bs.get(a)))[0];
+    const fdo = ps.filter((p) => /^FDO\b/i.test(nt(p)) && !/CAJ/i.test(nt(p))).sort((a, b) => area(bs.get(b)) - area(bs.get(a)))[0];
     if (fdo) {
       const b = bs.get(fdo), cm = [0, 1].map((k) => (Math.min(...ps.map((p) => bs.get(p).mn[k])) + Math.max(...ps.map((p) => bs.get(p).mx[k]))) / 2);
       ta = b.mx[0] - b.mn[0] < b.mx[1] - b.mn[1] ? 0 : 1;
@@ -6261,17 +6326,40 @@ function tpPrepararMueble(m) {
   for (const [p, r] of raw) m.r.set(p, { u0: r.u0 - U0, u1: r.u1 - U0, v0: r.v0 - V0, v1: r.v1 - V0, d0: r.d0 - D0, d1: r.d1 - D0 });
   const rr = [...m.r.values()];
   m.W = Math.max(...rr.map((r) => r.u1)); m.H = Math.max(...rr.map((r) => r.v1)); m.P = Math.max(...rr.map((r) => r.d1));
-  const zoc = ps.filter((p) => /^ZOC\b/i.test(p.name));
+  const zoc = ps.filter((p) => /^ZOC\b/i.test(nt(p)));
   m.zoc = zoc.length ? Math.max(...zoc.map((p) => m.r.get(p).v1)) : 0;
 }
 
-const tpEsFrente = (p) => /^(PTA|FTE|FTIN)\b/i.test(p.name);
-const tpEsHoja = (p) => /^(PTA|FTE)\b/i.test(p.name) || !!(p.movil && p.movil.pieces[0] === p);   // Cerebrus: puertas y frentes de cajón (el frentín fijo no)
+const tpEsFrente = (p) => /^(PTA|FTE|FTIN)\b/i.test(nt(p)) || esMarcoVid(p);
+const tpEsHoja = (p) => /^(PTA|FTE)\b/i.test(nt(p)) || !!(p.movil && (p.movil.pieces[0] === p || p.movil.tipo !== 'sale'));   // Cerebrus: puertas (la de vidrio, con su vidrio: el vidrio fijo no) y frentes de cajón (el frentín fijo no)
+/* Cerebrus (Coco 03/12): PUERTA DE VIDRIO en los planos. El marco de aluminio se dibuja como un aro (adentro se ve el mueble a través
+   del vidrio): de frente se ven 8 mm de perfil = el vidrio entra 2 en la ranura y el labio lo pisa 6 más. El vidrio, sin relleno y
+   con las dos rayitas de siempre. X/Y = de mm del mueble (u, v) a mm de la hoja. */
+function tpAroVid(p, r, rm, X, Y) {
+  const v = p.movil && rm && p.movil.pieces.find((q) => q !== p && esVidrio(q) && rm.has(q)), gr = v && rm.get(v);
+  const ins = gr ? [gr.u0 - r.u0 + 6, r.u1 - gr.u1 + 6, gr.v0 - r.v0 + 6, r.v1 - gr.v1 + 6] : [8, 8, 8, 8];
+  const a = X(r.u0), b = X(r.u1), c = Y(r.v1), d = Y(r.v0), ia = X(r.u0 + ins[0]), ib = X(r.u1 - ins[1]), ic = Y(r.v1 - ins[3]), id = Y(r.v0 + ins[2]);
+  const f = (n) => n.toFixed(2);
+  if (Math.abs(b - a) < 0.05 || Math.abs(d - c) < 0.05) return '';
+  if (Math.abs(ib - ia) < 0.3 || Math.abs(id - ic) < 0.3) return `<rect x="${f(Math.min(a, b))}" y="${f(c)}" width="${f(Math.abs(b - a))}" height="${f(d - c)}" class="fte"/>`;   // de canto
+  return `<path d="M${f(a)} ${f(c)}H${f(b)}V${f(d)}H${f(a)}Z M${f(ia)} ${f(ic)}H${f(ib)}V${f(id)}H${f(ia)}Z" fill-rule="evenodd" class="fte"/>`;
+}
+function tpVidrioSVG(r, X, Y) {
+  const a = Math.min(X(r.u0), X(r.u1)), b = Math.max(X(r.u0), X(r.u1)), c = Y(r.v1), d = Y(r.v0), w = b - a, h = d - c, f = (n) => n.toFixed(2);
+  if (w < 0.05 || h < 0.05) return '';
+  let s = `<rect x="${f(a)}" y="${f(c)}" width="${f(w)}" height="${f(h)}" class="vid"/>`;
+  if (w > 3 && h > 3) {   // dos rayitas en diagonal (vidrio)
+    const k = Math.min(w, h) * 0.22;
+    for (const o of [0, 0.09]) s += `<line x1="${f(a + w * (0.16 + o))}" y1="${f(c + h * 0.16 + k)}" x2="${f(a + w * (0.16 + o) + k)}" y2="${f(c + h * 0.16)}" class="vid"/>`;
+  }
+  return s;
+}
 const tpOrden = (n) => { const i = TP_ORDEN.findIndex((re) => re.test(n)); return i < 0 ? 99 : i; };
 function tpDespiece(m) {
   const filas = new Map();
   for (const p of m.pieces) {
-    const d = (p.dims || []).map((v) => Math.round(v)), mat = tpCapa(p);
+    if (esLed(p)) continue;   // Cerebrus (03/12): la tira LED va en herrajes
+    const d = (p.dims || []).map((v) => Math.round(v)), mat = tpCapa(p) + (etiqueta(p, '_canal') ? ' +canal LED' : '');   // el lateral con la canaleta del LED
     const k = p.name + '|' + d.join('x') + '|' + mat;
     const f = filas.get(k);
     if (f) f.n++; else filas.set(k, { nombre: p.name, d, mat, n: 1 });
@@ -6288,7 +6376,7 @@ function tpHerrajes(m) {
     const r = m.r.get(mv.pieces[0]);
     if (mv.tipo === 'gira') {
       const alto = mv.lado === 'arriba' || mv.lado === 'abajo' ? r.u1 - r.u0 : r.v1 - r.v0;   // bisagras por alto de puerta (regla del taller)
-      add(mv.pilastra ? 'Bisagra pilastra' : 'Bisagra', nBisagras(alto));   // la regla del Cotizator: hasta 900 → 2 · 1600 → 3 · 2100 → 4 · más → 5
+      add(mv.pilastra ? 'Bisagra pilastra' : mv.vidrio ? 'Bisagra (puerta de vidrio)' : 'Bisagra', nBisagras(alto));   // la regla del Cotizator: hasta 900 → 2 · 1600 → 3 · 2100 → 4 · más → 5
       if (mv.lado === 'arriba') add('Pistón', 2);
     } else if (mv.tipo === 'corre') add('Puerta corrediza (riel)', 1);
     else if (mv.tipo === 'sale' && mv.pieces.length > 1) {
@@ -6296,7 +6384,7 @@ function tpHerrajes(m) {
       // con lateral de chapa. La tandem de 500 tiene 476 de interior → largo = caja + 24, al múltiplo de 50 más cercano.
       let d0 = Infinity, d1 = -Infinity, latMadera = false;
       for (const q of mv.pieces.slice(1)) {
-        const b = m.r.get(q); if (!b || /^(FTE|FTIN)\b/i.test(q.name)) continue;
+        const b = m.r.get(q); if (!b || /^(FTE|FTIN)\b/i.test(nt(q))) continue;
         d0 = Math.min(d0, b.d0); d1 = Math.max(d1, b.d1);
         if (b.u1 - b.u0 <= 25 && b.d1 - b.d0 > 150 && b.v1 - b.v0 > 40) latMadera = true;
       }
@@ -6306,7 +6394,13 @@ function tpHerrajes(m) {
     }
   }
   if (m.zoc) add('Pata regulable', m.W > 1200 ? 6 : 4);
-  if (m.pieces.some((p) => /^COLG\b/i.test(p.name))) add('Colgador de alacena', 2);
+  if (m.pieces.some((p) => /^COLG\b/i.test(nt(p)))) add('Colgador de alacena', 2);
+  // Cerebrus (Coco 03/12): tiras LED del mueble (la capa LED no entra en el mueble: se buscan las que lo tocan), con su largo
+  const cs = m.pieces.map(tpCaja), mn = [0, 1, 2].map((k) => Math.min(...cs.map((c) => c.mn[k])) - 5), mx = [0, 1, 2].map((k) => Math.max(...cs.map((c) => c.mx[k])) + 5);
+  for (const p of model.pieces) {
+    if (!esLed(p) || (m.pieces.includes(p) === false && ![0, 1, 2].every((k) => { const c = tpCaja(p); return c.mn[k] >= mn[k] && c.mx[k] <= mx[k]; }))) continue;
+    add('Tira LED ' + (/\bEXT\b/i.test(p.name) ? 'exterior ' : /\bINT\b/i.test(p.name) ? 'interior ' : '') + Math.round(Math.max(...(p.dims || [0]))) + ' mm', 1);
+  }
   return out;
 }
 function tpNotas(m) {
@@ -6406,15 +6500,17 @@ function tpHojaSVG(m, nro, total) {
     for (const { p, r } of [...piezas].sort((a, b) => a.r.d1 - b.r.d1 || a.r.d0 - b.r.d0)) {
       const w = (r.u1 - r.u0) / e, h = (r.v1 - r.v0) / e;
       if (w < 0.05 || h < 0.05) continue;
-      g += `<rect x="${X(r.u0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" class="${tpEsFrente(p) ? 'fte' : 'pz'}"/>`;
+      if (esMarcoVid(p)) { g += tpAroVid(p, r, m.r, X, Y); continue; }   // Cerebrus (03/12): puerta de vidrio
+      if (esVidrio(p)) { g += tpVidrioSVG(r, X, Y); continue; }
+      g += `<rect x="${X(r.u0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" class="${esLed(p) ? 'led' : tpEsFrente(p) ? 'fte' : 'pz'}"/>`;
     }
     // lo de adentro que tapan los frentes (cajas de cajón, estantes), punteado
     let hid = '';
     if (op.interior) {
-      const frentes = piezas.filter(({ p }) => tpEsFrente(p));
+      const frentes = piezas.filter(({ p }) => tpEsFrente(p) && !esMarcoVid(p));   // por el vidrio se ve: no tapa
       for (const { p, r } of piezas) {
         if (tpEsFrente(p)) continue;
-        const caja = p.movil && p.movil.tipo === 'sale' && p.movil.pieces[0] !== p, est = /^EST\b/i.test(p.name);
+        const caja = p.movil && p.movil.tipo === 'sale' && p.movil.pieces[0] !== p, est = /^EST\b/i.test(nt(p));
         if (!caja && !est) continue;
         if (!frentes.some((f) => f.r.d1 > r.d1 && f.r.u0 <= r.u0 + 1 && f.r.u1 >= r.u1 - 1 && f.r.v0 <= r.v0 + 1 && f.r.v1 >= r.v1 - 1)) continue;
         hid += `<rect x="${X(r.u0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${((r.u1 - r.u0) / e).toFixed(2)}" height="${((r.v1 - r.v0) / e).toFixed(2)}"/>`;
@@ -6435,13 +6531,13 @@ function tpHojaSVG(m, nro, total) {
       c += dimH(X(0), X(W), top - 6, tpN(W), top - 0.6);
       // alturas: zócalo y cada frente (y las juntas, sin número)
       const fr = sinHojas
-        ? piezas.filter(({ p, r }) => /^ZOC\b/i.test(p.name) || (r.v1 - r.v0 <= 30 && r.u1 - r.u0 > 100) || (p.movil && p.movil.tipo === 'sale'))   // sin frentes: estantes, piso, techo y cajas de cajón
-        : piezas.filter(({ p }) => tpEsFrente(p) || /^ZOC\b/i.test(p.name));
+        ? piezas.filter(({ p, r }) => /^ZOC\b/i.test(nt(p)) || (r.v1 - r.v0 <= 30 && r.u1 - r.u0 > 100) || (p.movil && p.movil.tipo === 'sale'))   // sin frentes: estantes, piso, techo y cajas de cajón
+        : piezas.filter(({ p }) => tpEsFrente(p) || /^ZOC\b/i.test(nt(p)));
       let vs = [0, H, m.zoc, ...fr.flatMap(({ r }) => [r.v0, r.v1])].filter((v) => v >= 0 && v <= H), finosF = [];
       if (sinHojas) {   // Coco 03/12: sin puertas, solo la cota corrida de los frentines (piso → placa del frentín de abajo → faja → frente → faja), no los cajones por dentro
-        const fh = piezas.filter(({ p, r }) => /^FTIN\b/i.test(p.name) && r.v1 - r.v0 <= 25 && r.d1 - r.d0 > 25).sort((a, b) => a.r.v0 - b.r.v0);
-        const fv = piezas.filter(({ p, r }) => /^FTIN\b/i.test(p.name) && r.d1 - r.d0 <= 25 && r.v1 - r.v0 > 25 && r.v1 - r.v0 <= 200);
-        const pis = piezas.filter(({ p }) => /^PISO\b/i.test(p.name)).sort((a, b) => a.r.v0 - b.r.v0)[0];
+        const fh = piezas.filter(({ p, r }) => /^FTIN\b/i.test(nt(p)) && r.v1 - r.v0 <= 25 && r.d1 - r.d0 > 25).sort((a, b) => a.r.v0 - b.r.v0);
+        const fv = piezas.filter(({ p, r }) => /^FTIN\b/i.test(nt(p)) && r.d1 - r.d0 <= 25 && r.v1 - r.v0 > 25 && r.v1 - r.v0 <= 200);
+        const pis = piezas.filter(({ p }) => /^PISO\b/i.test(nt(p))).sort((a, b) => a.r.v0 - b.r.v0)[0];
         if (fh.length || fv.length) {
           // la cara de abajo de cada placa horizontal también marca: hasta abajo de la placa del frentín de arriba = el despunte del lateral
           vs = [...fv.flatMap(({ r }) => [r.v0, r.v1]), ...fh.map(({ r }) => r.v0)];   // solo la cara de abajo: la de arriba partiría la faja de 70
@@ -6452,7 +6548,7 @@ function tpHojaSVG(m, nro, total) {
       if (vs.length > 2 || (sinHojas && vs.length === 2)) c += cadena(vs, Y, X(W) + 5, true, finosF);
       c += dimV(Y(H), Y(0), X(W) + (vs.length > 2 ? 12 : 5), tpN(H));
       // anchos de los frentes si hay más de uno al lado del otro
-      const fs = piezas.filter(({ p }) => /^(PTA|FTE)\b/i.test(p.name));
+      const fs = piezas.filter(({ p }) => /^(PTA|FTE)\b/i.test(nt(p)) || esMarcoVid(p));
       const hayLado = fs.some((a) => fs.some((b) => b !== a && (b.r.u0 >= a.r.u1 - 1)));
       if (hayLado) c += cadena([0, W, ...fs.flatMap(({ r }) => [r.u0, r.u1])], X, Y(0) + 5, false);
       svg += `<g class="cota">${c}</g>`;
@@ -6467,11 +6563,13 @@ function tpHojaSVG(m, nro, total) {
     const cort = piezas.filter(({ r }) => r.u0 <= corte && r.u1 >= corte);
     const atras = piezas.filter(({ r }) => r.u1 < corte).sort((a, b) => a.r.u1 - b.r.u1);
     const rect = (r, cls) => { const h0 = P - r.d1, h1 = P - r.d0, w = (h1 - h0) / e, hh = (r.v1 - r.v0) / e; return w < 0.05 || hh < 0.05 ? '' : `<rect x="${X(h0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${hh.toFixed(2)}" class="${cls}"/>`; };
-    svg += `<text class="tit" x="${x0}" y="18">CORTE LATERAL</text><g class="dib">${atras.map(({ r }) => rect(r, 'pz')).join('')}${cort.map(({ r }) => rect(r, 'cut')).join('')}</g>`;
+    // Cerebrus (03/12): el marco de aluminio cortado = solo los travesaños de arriba y de abajo (40 de perfil); por el medio pasa el vidrio
+    const cortado = ({ p, r }) => esMarcoVid(p) && r.v1 - r.v0 > 100 ? rect({ ...r, v0: r.v1 - 40 }, 'cut') + rect({ ...r, v1: r.v0 + 40 }, 'cut') : rect(r, 'cut');
+    svg += `<text class="tit" x="${x0}" y="18">CORTE LATERAL</text><g class="dib">${atras.map(({ p, r }) => rect(r, esLed(p) ? 'led' : 'pz')).join('')}${cort.map(cortado).join('')}</g>`;
     if (cotas) {
       let c = dimH(X(0), X(P), top - 6, tpN(P), top - 0.6);
       // luces entre estantes, piso y techo (lo horizontal que corta el plano)
-      const hor = cort.filter(({ p, r }) => r.v1 - r.v0 <= 40 && r.d1 - r.d0 >= 0.4 * P && !/^ZOC\b/i.test(p.name) && !(p.movil && p.movil.tipo === 'sale'));
+      const hor = cort.filter(({ p, r }) => r.v1 - r.v0 <= 40 && r.d1 - r.d0 >= 0.4 * P && !/^ZOC\b/i.test(nt(p)) && !(p.movil && p.movil.tipo === 'sale'));
       if (hor.length) c += cadena([0, H, ...hor.flatMap(({ r }) => [r.v0, r.v1])], Y, X(P) + 5, true);
       svg += `<g class="cota">${c}</g>`;
     }
@@ -6767,7 +6865,7 @@ function tpVistaSVG(v, nro, total) {
     //   FTIN: la placa horizontal (40 de fondo) y la faja vertical (50 arriba, 70 la intermedia de las cajoneras)
     const tpInfo = (q) => {
       if (q._info) return q._info;
-      const N = (p) => String(p.name || '').trim().split(/\s+/)[0].toUpperCase();
+      const N = (p) => nt(p).trim().split(/\s+/)[0].toUpperCase();
       const rs = [...q.r].map(([p, r]) => ({ n: N(p), r }));
       const est = rs.filter((x) => /^(PISO|LAT|TP|TECH|TECHO|EBA|VERT|BASE|INT)$/.test(x.n));
       const ext = (arr, k0, k1) => arr.length ? [Math.min(...arr.map((x) => x.r[k0])), Math.max(...arr.map((x) => x.r[k1]))] : null;
@@ -6793,9 +6891,11 @@ function tpVistaSVG(v, nro, total) {
       I.u0 = us.length ? Math.min(...us) : q.U0; I.u1 = us.length ? Math.max(...us) : q.U1;
       return (q._info = I);
     };
-    const clase = (t) => corta(t) ? 'cut' : !t.c ? (/^artef/i.test(tpCapa(t.p)) ? 'art' : 'mes') : tpEsFrente(t.p) ? 'fte' : 'pz';
+    const clase = (t) => corta(t) ? 'cut' : !t.c ? (/^artef/i.test(tpCapa(t.p)) ? 'art' : 'mes') : esLed(t.p) ? 'led' : tpEsFrente(t.p) ? 'fte' : 'pz';
     const lejos = todos.filter((t) => !corta(t)).sort((a, b) => b.r.d0 - a.r.d0 || b.r.d1 - a.r.d1);
-    let g = lejos.map((t) => rect(t.r, clase(t))).join('') + todos.filter(corta).map((t) => rect(t.r, 'cut')).join('');
+    // Cerebrus (03/12): puerta de vidrio = aro de aluminio + vidrio (se ve lo de adentro)
+    const dib = (t) => t.c && esMarcoVid(t.p) ? tpAroVid(t.p, t.r, t.c.r, Xu, Yv) : t.c && esVidrio(t.p) ? tpVidrioSVG(t.r, Xu, Yv) : rect(t.r, clase(t));
+    let g = lejos.map(dib).join('') + todos.filter(corta).map((t) => rect(t.r, 'cut')).join('');
     g += `<line x1="${(Xu(U0) - 4).toFixed(2)}" y1="${Yv(piso).toFixed(2)}" x2="${(Xu(U1) + 4).toFixed(2)}" y2="${Yv(piso).toFixed(2)}" class="piso"/>`;
     // abertura de las puertas de los muebles que se ven de frente (salen de la bisagra y se juntan del lado que abre)
     let sim = '';
@@ -6820,7 +6920,7 @@ function tpVistaSVG(v, nro, total) {
     for (const c of X.muebles) {
       if (!c.vis) continue;
       // centrado en el piso / techo del módulo (Coco 02/12): un frentín estirado o un lateral no lo corren
-      const pt = c.m.pieces.filter((p) => /^(PISO|BASE|TP|TECH|TECHO)\b/i.test(p.name)).map((p) => c.r.get(p));
+      const pt = c.m.pieces.filter((p) => /^(PISO|BASE|TP|TECH|TECHO)\b/i.test(nt(p))).map((p) => c.r.get(p));
       const cu0 = pt.length ? Math.min(...pt.map((r) => r.u0)) : c.U0, cu1 = pt.length ? Math.max(...pt.map((r) => r.u1)) : c.U1;
       const cx = Xu((cu0 + cu1) / 2), w = c.m.codigo.length * 2.3 + 3.2;   // Coco 03/12: burbuja más grande
       if ((cu1 - cu0) / e < w * 0.7) continue;
@@ -7008,6 +7108,9 @@ const TP_CSS = `
 .tp-svg .zebra{fill:#f2f4f7;stroke:none}
 .tp-svg .dib rect{stroke:#1d2939;stroke-width:.22;fill:#fff}
 .tp-svg .dib rect.fte{stroke-width:.3}
+.tp-svg .dib path.fte{stroke:#1d2939;stroke-width:.3;fill:#fff}
+.tp-svg .dib .vid{fill:none;stroke:#5b8db0;stroke-width:.14}
+.tp-svg .dib rect.led{fill:#fde68a;stroke:#b45309;stroke-width:.12}
 .tp-svg .dib rect.cut{fill:#d0d5dd;stroke-width:.3}
 .tp-svg .hid rect{fill:none;stroke:#667085;stroke-width:.15;stroke-dasharray:1 .7}
 .tp-svg .sim polyline{fill:none;stroke:#98a2b3;stroke-width:.15;stroke-dasharray:1.4 .8}

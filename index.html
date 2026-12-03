@@ -904,7 +904,7 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
         <button class="tool" type="button" id="btn-taller" title="Planos de taller: una hoja por mueble con cotas, despiece y herrajes, para imprimir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 8v8M7 16h10M17 13v3M10 8h7"/></svg><span class="tl">Planos de taller</span></button><!-- Cerebrus (02/12) -->
         <!-- Cerebrus: qué piezas se ven (Puertas / Fondos / Alacenas) y ubicar los módulos de la cocina del presupuesto -->
         <div class="seg filt-seg" id="filt-seg" role="group" aria-label="Qué piezas se ven" hidden>
-          <button type="button" data-filt="puertas" aria-pressed="true" title="Mostrar u ocultar las puertas y los frentes de cajón, para ver adentro">Puertas</button>
+          <button type="button" data-filt="puertas" aria-pressed="true" title="Mostrar u ocultar las puertas y los frentes de cajón, para ver adentro">Puertas y frentes</button>
           <button type="button" data-filt="fondos" aria-pressed="true" title="Mostrar u ocultar los fondos">Fondos</button>
           <button type="button" data-filt="altas" aria-pressed="true" title="Mostrar u ocultar las alacenas (en Planta tapan a los bajo mesada)" hidden>Alacenas</button>
         </div>
@@ -1836,6 +1836,12 @@ function showModel(m) {
   applyVisibility();
   refreshSelection();
   prepararAbrir();   // Cerebrus: puertas y cajones que se abren
+  // Cerebrus (Coco 03/12): Puertas / Fondos también en los planos de Rhino (por el nombre; lo que abre cuenta como puerta o frente)
+  if (!m.cb) for (const p of m.pieces) { p.esPuerta = /^(PTA|FTE)\b/i.test(p.name); p.esFondo = /^FDO\b/i.test(p.name) && !/CAJ/i.test(p.name); }
+  for (const mv of moviles) mv.pieces[0].esPuerta = true;
+  $('#filt-seg').hidden = !m.pieces.some((p) => p.esPuerta || p.esFondo);
+  $('[data-filt="puertas"]').hidden = !m.pieces.some((p) => p.esPuerta);
+  $('[data-filt="fondos"]').hidden = !m.pieces.some((p) => p.esFondo);
   setView('persp');
 }
 
@@ -6170,7 +6176,7 @@ const TP_FUERA = /^(paredes?|piso|techo|ventanas?|mesadas?|banquinas?|led|artef)
 const TP_CODIGO = /^[A-ZÑ]{1,4}\d{1,3}[A-Z]?$/i;
 const TP_ORDEN = [/^LAT\b/i, /^(PISO|BASE)\b/i, /^(TP|TECH|TECHO)\b/i, /^(TRAV|EBA)\b/i, /^EST\b/i, /^(DIV|INT|DIVISOR)\b/i, /^CIEGO\b/i, /^FDO\b(?!.*CAJ)/i,
   /^ZOC\b/i, /^LATE\b/i, /^COLG\b/i, /^PTA\b/i, /^FTE\b/i, /^FTIN\b/i, /CAJ|CAJON/i];
-const tp = { op: { puertas: true, frente: true, corte: true, interior: true, cotas: true, despiece: true, herrajes: true, notas: true }, muebles: [], actual: 0, fuera: new Set(), titulo: '', vistas: [], vista: -1, planta: null };
+const tp = { op: { puertas: true, persp: true, frente: true, corte: true, interior: true, cotas: true, despiece: true, herrajes: true, notas: true }, muebles: [], actual: 0, fuera: new Set(), titulo: '', vistas: [], vista: -1, planta: null };
 const tpCapa = (p) => (model.layers[p.layer] && model.layers[p.layer].name) || '';
 const tpN = (v) => String(Math.round(v));
 function tpCaja(p) { const b = cajaDe(p), k = model.toMM || 1; return { mn: b.mn.map((v) => v * k), mx: b.mx.map((v) => v * k) }; }
@@ -6340,21 +6346,54 @@ function tpTrazos() {   // texto y cotas (las usan la hoja de cada mueble y las 
   };
   return { T, dimH, dimV, cadena };
 }
+// Cerebrus (Coco 03/12): PERSPECTIVA en líneas del mueble (axonométrica desde adelante, a la derecha y arriba), cada pieza como
+// caja blanca con borde, pintando de atrás para adelante (lo de adelante tapa). Va en el lugar libre más grande de la hoja.
+function tpPerspectiva(m, items, libres, T) {
+  const P = m.P, c = Math.cos(Math.PI / 6), s = 0.5;
+  const pr = (u, b, v) => [(u + b) * c, (u - b) * s - v];   // b = desde el frente hacia atrás
+  const caras = [];
+  for (const { r } of items) {
+    if (!r) continue;
+    const b0 = P - r.d1, b1 = P - r.d0;
+    if (r.u1 - r.u0 < 0.5 || r.v1 - r.v0 < 0.5 || b1 - b0 < 0.5) continue;
+    caras.push({ k: (r.u0 + r.u1) / 2 - (b0 + b1) / 2 + (r.v0 + r.v1) / 2, q: [
+      [pr(r.u0, b0, r.v0), pr(r.u1, b0, r.v0), pr(r.u1, b0, r.v1), pr(r.u0, b0, r.v1)],   // frente
+      [pr(r.u1, b0, r.v0), pr(r.u1, b1, r.v0), pr(r.u1, b1, r.v1), pr(r.u1, b0, r.v1)],   // costado derecho
+      [pr(r.u0, b0, r.v1), pr(r.u1, b0, r.v1), pr(r.u1, b1, r.v1), pr(r.u0, b1, r.v1)]] });   // arriba
+  }
+  if (!caras.length) return '';
+  caras.sort((a, b) => a.k - b.k);
+  const pts = caras.flatMap((f) => f.q.flat());
+  const mnx = Math.min(...pts.map((p) => p[0])), mxx = Math.max(...pts.map((p) => p[0])), mny = Math.min(...pts.map((p) => p[1])), mxy = Math.max(...pts.map((p) => p[1]));
+  let mejor = null;
+  for (const [x0, y0, x1, y1] of libres) {
+    const bw = x1 - x0 - 4, bh = y1 - y0 - 7;
+    if (bw < 30 || bh < 24) continue;
+    const k = Math.min(bw / (mxx - mnx), bh / (mxy - mny), 1 / 5);   // nunca más grande que 1:5
+    if (!mejor || k > mejor.k) mejor = { k, x0, y0, x1 };
+  }
+  if (!mejor) return '';
+  const { k } = mejor, w = (mxx - mnx) * k;
+  const ox = mejor.x0 + 2 + (mejor.x1 - mejor.x0 - 4 - w) / 2 - mnx * k, oy = mejor.y0 + 6 - mny * k;
+  let g = '';
+  for (const f of caras) for (const q of f.q) g += `<polygon points="${q.map(([x, y]) => (ox + x * k).toFixed(2) + ',' + (oy + y * k).toFixed(2)).join(' ')}"/>`;
+  return T(ox + mnx * k, mejor.y0 + 3, 'PERSPECTIVA', 'class="tit"') + `<g class="persp">${g}</g>`;
+}
 function tpHojaSVG(m, nro, total) {
   const op = tp.op, cotas = op.cotas;
   const W = m.W, H = m.H, P = m.P;
   const ESC = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200];
   const vistas = (op.frente ? 1 : 0) + (op.corte ? 1 : 0), listas = op.despiece || op.herrajes || op.notas;
   const anchoUsado = (k) => (op.frente ? W / k + (cotas ? 22 : 6) : 0) + (op.corte ? P / k + (cotas ? 16 : 6) : 0);
-  const entra = (k, ancho, alto) => anchoUsado(k) <= ancho && H / k + (cotas ? 10 : 4) <= alto;   // alto: desde arriba del mueble (y 40) hasta el pie (186) = 146
-  const kA = ESC.find((k) => entra(k, listas ? 166 : 268, 146)) || 200;   // A: listas a la derecha
+  const entra = (k, ancho, alto) => anchoUsado(k) <= ancho && H / k + (cotas ? 10 : 4) <= alto;   // alto: desde arriba del mueble (y 34) hasta el pie (186) = 152
+  const kA = ESC.find((k) => entra(k, listas ? 166 : 268, 152)) || 200;   // A: listas a la derecha
   const filasDesp = op.despiece ? tpDespiece(m).length : 0;
-  const yListas = (k) => Math.max(104, 40 + H / k + (cotas ? 16 : 8));   // B: las listas empiezan debajo del dibujo
+  const yListas = (k) => Math.max(98, 34 + H / k + (cotas ? 16 : 8));   // B: las listas empiezan debajo del dibujo
   const kB = ESC.find((k) => entra(k, 262, 100) && filasDesp * 2.6 + 10 <= 186 - yListas(k)) || 0;   // B: listas abajo
   const abajo = !!(listas && vistas && kB && kB <= kA);
   const e = abajo ? kB : kA;
   const { T, dimH, dimV, cadena } = tpTrazos();
-  const top = 40;   // arriba del mueble
+  const top = 34;   // arriba del mueble (Coco 03/12: rótulo más bajo, 8 mm)
   const Y = (v) => top + (H - v) / e;
   const piezasTodas = m.pieces.map((p) => ({ p, r: m.r.get(p) })), piezas = piezasTodas;
   let x0 = 8, svg = '';
@@ -6390,7 +6429,7 @@ function tpHojaSVG(m, nro, total) {
       const ap = mv.lado === 'izq' ? [b, my, a, c, a, d] : mv.lado === 'der' ? [a, my, b, c, b, d] : mv.lado === 'arriba' ? [mx, d, a, c, b, c] : [mx, c, a, d, b, d];
       sim += `<polyline points="${ap[2].toFixed(2)},${ap[3].toFixed(2)} ${ap[0].toFixed(2)},${ap[1].toFixed(2)} ${ap[4].toFixed(2)},${ap[5].toFixed(2)}"/>`;
     }
-    svg += `<text class="tit" x="${x0}" y="24">VISTA DE FRENTE${sinHojas ? ' · SIN PUERTAS NI FRENTES' : ''}</text><g class="dib">${g}</g><g class="hid">${hid}</g><g class="sim">${sim}</g>`;
+    svg += `<text class="tit" x="${x0}" y="18">VISTA DE FRENTE${sinHojas ? ' · SIN PUERTAS NI FRENTES' : ''}</text><g class="dib">${g}</g><g class="hid">${hid}</g><g class="sim">${sim}</g>`;
     if (cotas) {
       let c = '';
       c += dimH(X(0), X(W), top - 6, tpN(W), top - 0.6);
@@ -6428,7 +6467,7 @@ function tpHojaSVG(m, nro, total) {
     const cort = piezas.filter(({ r }) => r.u0 <= corte && r.u1 >= corte);
     const atras = piezas.filter(({ r }) => r.u1 < corte).sort((a, b) => a.r.u1 - b.r.u1);
     const rect = (r, cls) => { const h0 = P - r.d1, h1 = P - r.d0, w = (h1 - h0) / e, hh = (r.v1 - r.v0) / e; return w < 0.05 || hh < 0.05 ? '' : `<rect x="${X(h0).toFixed(2)}" y="${Y(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${hh.toFixed(2)}" class="${cls}"/>`; };
-    svg += `<text class="tit" x="${x0}" y="24">CORTE LATERAL</text><g class="dib">${atras.map(({ r }) => rect(r, 'pz')).join('')}${cort.map(({ r }) => rect(r, 'cut')).join('')}</g>`;
+    svg += `<text class="tit" x="${x0}" y="18">CORTE LATERAL</text><g class="dib">${atras.map(({ r }) => rect(r, 'pz')).join('')}${cort.map(({ r }) => rect(r, 'cut')).join('')}</g>`;
     if (cotas) {
       let c = dimH(X(0), X(P), top - 6, tpN(P), top - 0.6);
       // luces entre estantes, piso y techo (lo horizontal que corta el plano)
@@ -6439,7 +6478,7 @@ function tpHojaSVG(m, nro, total) {
     x0 = X(P) + 8;
   }
   // ── despiece, herrajes, notas: a la derecha (A) o abajo (B: despiece a la izquierda, herrajes y notas a la derecha) ──
-  const y0 = abajo ? yListas(e) : 22;
+  const y0 = abajo ? yListas(e) : 17;
   let side = '', y = y0;
   let cx = !vistas ? 8 : abajo ? 8 : Math.max(x0, 178), cw = (abajo ? 176 : 277) - cx, xFin = abajo ? 176 : 277;
   if (op.despiece) {
@@ -6488,15 +6527,25 @@ function tpHojaSVG(m, nro, total) {
       if (y > 186) break;
     }
   }
+  // ── perspectiva en líneas (Coco 03/12): en el lugar libre más grande de la hoja ──
+  if (op.persp) {
+    const libres = [];
+    if (abajo) libres.push([x0, 12, 275, yListas(e) - 3], [184, y - 4, 275, 186]);
+    else {
+      libres.push(listas ? [cx, y - 4, 275, 186] : [x0, 12, 275, 186]);
+      if (listas && vistas) libres.push([8, top + H / e + (cotas ? 14 : 6), cx - 6, 186]);
+    }
+    svg += tpPerspectiva(m, piezasTodas.filter(({ p }) => op.puertas || !tpEsHoja(p)), libres, T);
+  }
   // ── cartela ──
   const fecha = new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const med = `${tpN(W)} × ${tpN(H)} × ${tpN(P)}` + (m.zoc ? ` (zócalo ${tpN(m.zoc)})` : '');
   const cel = [[0, 70, 'OBRA', tp.titulo || ''], [70, 200, 'MUEBLE', `${m.codigo}${m.tipo ? ' · ' + m.tipo : ''} · ${med}`], [200, 222, 'ESCALA', '1:' + e], [222, 250, 'FECHA', fecha], [250, 277, 'HOJA', nro + ' de ' + total]];
-  let cab = `<rect x="0" y="0" width="277" height="12" class="cab"/>`;
+  let cab = `<rect x="0" y="0" width="277" height="8" class="cab"/>`;   // Coco 03/12: rótulo más bajo (era 12)
   for (const [a, b, t, v] of cel) {
-    if (a) cab += `<line x1="${a}" y1="0" x2="${a}" y2="12" class="fuerte"/>`;
-    const max = Math.floor((b - a - 3) / 1.75);
-    cab += T(a + 1.6, 3.6, t, 'class="et"') + T(a + 1.6, 9.4, v.length > max ? v.slice(0, max - 1) + '…' : v, 'class="val"');
+    if (a) cab += `<line x1="${a}" y1="0" x2="${a}" y2="8" class="fuerte"/>`;
+    const max = Math.floor((b - a - 3) / 1.6);
+    cab += T(a + 1.4, 2.6, t, 'class="et" style="font-size:1.7px"') + T(a + 1.4, 6.6, v.length > max ? v.slice(0, max - 1) + '…' : v, 'class="val" style="font-size:2.9px"');
   }
   const pie = T(0, 189, 'Medidas en mm, del plano 3D. Herrajes y despiece: lo que está dibujado; revisar antes de cortar.', 'class="pie"');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 277 190" class="tp-svg">${cab}${svg}${side}${pie}</svg>`;
@@ -6706,9 +6755,9 @@ function tpVistaSVG(v, nro, total) {
     const Wv = U1 - U0, Hv = V1 - piso;
     const AW = 208, AH = 152;   // x 8 → 216 · y 24 → 176
     const ESC = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200];
-    e = ESC.find((k) => Wv / k + (cotas ? 22 : 4) <= AW && Hv / k + (cotas ? 26 : 6) <= AH) || 200;
+    e = ESC.find((k) => Wv / k + (cotas ? 22 : 4) <= AW && Hv / k + (cotas ? 38 : 6) <= AH) || 200;   // con cotas: lugar para los códigos arriba y abajo
     const x0 = 8 + Math.max(0, (AW - (cotas ? 22 : 4) - Wv / e) / 2);
-    const yTop = 24 + (cotas ? 16 : 3);
+    const yTop = 24 + (cotas ? 22 : 3);
     const Xu = (q) => x0 + (q - U0) / e, Yv = (z) => yTop + (V1 - z) / e;
     const rect = (r, cls) => { const w = (r.u1 - r.u0) / e, h = (r.v1 - r.v0) / e; return w < 0.05 || h < 0.05 ? '' : `<rect x="${Xu(r.u0).toFixed(2)}" y="${Yv(r.v1).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" class="${cls}"/>`; };
     const corta = (t) => t.r.d0 < -1 && t.r.d1 > 1;
@@ -6769,16 +6818,20 @@ function tpVistaSVG(v, nro, total) {
       const pt = c.m.pieces.filter((p) => /^(PISO|BASE|TP|TECH|TECHO)\b/i.test(p.name)).map((p) => c.r.get(p));
       const cu0 = pt.length ? Math.min(...pt.map((r) => r.u0)) : c.U0, cu1 = pt.length ? Math.max(...pt.map((r) => r.u1)) : c.U1;
       const cx = Xu((cu0 + cu1) / 2), w = c.m.codigo.length * 1.75 + 2.4;
-      let cy = Yv((c.V0 + c.V1) / 2);
       if ((cu1 - cu0) / e < w * 0.7) continue;
-      const paso = cotas ? 8.6 : 5;   // con cotas, debajo del globo va la profundidad del piso
-      while (puestas.some((q) => Math.abs(q[0] - cx) < (q[2] + w) / 2 + 0.6 && Math.abs(q[1] - cy) < paso - 0.2)) cy += paso;   // dos muebles en el mismo lugar: uno debajo del otro
-      puestas.push([cx, cy, w]);
-      et += `<rect x="${(cx - w / 2).toFixed(2)}" y="${(cy - 2.1).toFixed(2)}" width="${w.toFixed(2)}" height="4.2" rx="2.1"/>` + T(cx, cy + 1.05, c.m.codigo, 'text-anchor="middle"');
-      const ps = cotas && tpInfo(c).piso;   // Cerebrus (Coco 03/12): profundidad del piso (P) debajo del código
-      if (ps) {   // en su cartelito blanco: que las líneas de atrás no lo empasten (Coco 03/12, se imprime en blanco y negro)
-        const tx = 'P ' + tpN(ps.r.d1 - ps.r.d0), wp = tx.length * 1.8 + 1.6;
-        prof += `<rect class="fondo" x="${(cx - wp / 2).toFixed(2)}" y="${(cy + 2.8).toFixed(2)}" width="${wp.toFixed(2)}" height="3.9" rx=".6"/>` + T(cx, cy + 5.75, tx, 'text-anchor="middle"');
+      // Cerebrus (Coco 03/12): con cotas, el código y la profundidad del piso (P) van AFUERA del dibujo, uno al lado del otro:
+      // bajos y columnas debajo de la cota del piso · alacenas arriba de la cota de arriba (adentro empastaban el corte)
+      const ps = cotas && tpInfo(c).piso, tx = ps ? 'P ' + tpN(ps.r.d1 - ps.r.d0) : '', wp = tx ? tx.length * 1.8 + 1.6 : 0;
+      const alto = c.V0 - piso >= 250, wt = w + (wp ? wp + 1 : 0);
+      let cy = !cotas ? Yv((c.V0 + c.V1) / 2) : alto ? Yv(V1) - 17.5 : Yv(piso) + 13;
+      const paso = 5, dir = cotas && alto ? -1 : 1;
+      while (puestas.some((q) => Math.abs(q[0] - cx) < (q[2] + wt) / 2 + 0.8 && Math.abs(q[1] - cy) < paso - 0.2)) cy += dir * paso;   // dos muebles en el mismo lugar: uno debajo (o arriba) del otro
+      puestas.push([cx, cy, wt]);
+      const gx = cx - wt / 2 + w / 2;   // el código a la izquierda, la P a su derecha
+      et += `<rect x="${(gx - w / 2).toFixed(2)}" y="${(cy - 2.1).toFixed(2)}" width="${w.toFixed(2)}" height="4.2" rx="2.1"/>` + T(gx, cy + 1.05, c.m.codigo, 'text-anchor="middle"');
+      if (tx) {   // en su cartelito blanco (se imprime en blanco y negro)
+        const px = gx + w / 2 + 1;
+        prof += `<rect class="fondo" x="${px.toFixed(2)}" y="${(cy - 1.95).toFixed(2)}" width="${wp.toFixed(2)}" height="3.9" rx=".6"/>` + T(px + wp / 2, cy + 1.0, tx, 'text-anchor="middle"');
       }
     }
     svg += `<text class="tit" x="8" y="20">VISTA ${esc(v.nombre.toUpperCase())}${sinHojas ? ' · SIN PUERTAS NI FRENTES' : ''}</text><g class="dib">${g}</g><g class="sim">${sim}</g><g class="etq">${et}</g>`;
@@ -6956,6 +7009,7 @@ const TP_CSS = `
 .tp-svg .cota line{stroke:${TP_COTA};stroke-width:.14}
 .tp-svg .cota line.ext{stroke-width:.1;opacity:.7}
 .tp-svg .cota text{fill:${TP_COTA};font-size:2.9px;paint-order:stroke;stroke:#fff;stroke-width:.7px;stroke-linejoin:round}
+.tp-svg .persp polygon{fill:#fff;stroke:#344054;stroke-width:.1;stroke-linejoin:round}
 .tp-svg .cota rect.fondo{fill:#fff;stroke:${TP_COTA};stroke-width:.12}
 .tp-svg .dib rect.mes{fill:#f2f4f7;stroke:#667085;stroke-width:.18}
 .tp-svg .dib rect.art{fill:none;stroke:#98a2b3;stroke-width:.15;stroke-dasharray:1 .6}
@@ -6975,6 +7029,7 @@ const TP_CSS = `
 .tp-hoja.zoom{cursor:grab}
 .tp-hoja.lupa{cursor:zoom-in}
 .tp-zoom{display:flex;gap:6px}
+#tp-puertas.sin{background:#fff4e5;color:#9a3412;border-color:#f97316}
 #tp-lupa[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .tp-hoja.zoom.moviendo{cursor:grabbing;user-select:none}
 .tp-ap{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px}
@@ -7002,7 +7057,8 @@ const tpEl = document.createElement('div');
 tpEl.id = 'tp'; tpEl.hidden = true; tpEl.setAttribute('role', 'dialog'); tpEl.setAttribute('aria-label', 'Planos de taller');
 tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <input id="tp-tit" type="text" autocomplete="off"></label><span class="sp"></span>
   <span id="tp-cuenta" style="font-size:14px;color:var(--muted)"></span>
-  <span class="tp-zoom"><button class="btn" type="button" id="tp-lupa" aria-pressed="false" title="Lupa: tocá la hoja para acercarte ahí (Shift + click aleja). Con zoom, arrastrá para moverte.">🔍 Lupa</button><button class="btn" type="button" id="tp-zmenos" title="Alejar" aria-label="Alejar" disabled>−</button><button class="btn" type="button" id="tp-zent" title="Ver la hoja entera" disabled>Hoja entera</button></span>
+  <button class="btn" type="button" id="tp-puertas" aria-pressed="true" title="Prender o apagar las puertas y los frentes de cajón en la hoja que estás viendo (se ve el interior y las medidas de los frentines)">🚪 Con puertas y frentes</button>
+  <span class="tp-zoom"><button class="btn" type="button" id="tp-lupa" aria-pressed="false" title="Lupa: con la lupa prendida, un click acerca ahí y otro click vuelve a la hoja entera. Con zoom, arrastrá para moverte.">🔍 Lupa</button></span>
   <button class="btn" type="button" id="tp-imprimir">Imprimir / PDF</button><button class="btn" type="button" id="tp-cerrar">✕ Cerrar</button></div>
   <div class="tp-body"><div class="tp-lista" id="tp-lista"></div><div class="tp-hoja" id="tp-hoja"></div>
   <div class="tp-op" id="tp-op">
@@ -7015,7 +7071,6 @@ tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <i
       <button class="btn small" type="button" id="tp-vmarcar">✎ Marcar el corte de nuevo</button>
       <button class="btn small" type="button" id="tp-vduplicar">⧉ Duplicar esta vista</button>
       <button class="btn small" type="button" id="tp-vquitar">🗑 Borrar esta vista</button>
-      <label><input type="checkbox" id="tp-vpuertas"> Puertas y frentes de cajón</label>
       <label><input type="checkbox" data-op="cotas"> Cotas automáticas</label>
       <p>Se ve lo que hay detrás de la línea naranja, mirando hacia donde apuntan las flechas, hasta la profundidad. Entran los muebles cuyo centro cae dentro de la línea; lo que la línea corta sale en gris.</p>
       <p>Las vistas quedan guardadas en esta compu para este plano.</p>
@@ -7023,10 +7078,10 @@ tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <i
     <div id="tp-mop" style="display:flex;flex-direction:column;gap:9px">
     <h4>Qué lleva cada hoja</h4>
     <label><input type="checkbox" data-op="frente"> Vista de frente</label>
-    <label style="padding-left:24px"><input type="checkbox" data-op="puertas"> con puertas y frentes de cajón</label>
     <label><input type="checkbox" data-op="corte"> Corte lateral</label>
     <label><input type="checkbox" data-op="interior"> Interior punteado (cajones, estantes)</label>
     <label><input type="checkbox" data-op="cotas"> Cotas automáticas</label>
+    <label><input type="checkbox" data-op="persp"> Perspectiva del mueble</label>
     <div id="tp-aper" hidden style="display:flex;flex-direction:column;gap:7px"></div>
     <h4>Detalles de producción</h4>
     <label><input type="checkbox" data-op="despiece"> Despiece</label>
@@ -7064,16 +7119,19 @@ function tpPintarHoja() {
   const lista = tpPaginas(), nro = Math.max(1, lista.indexOf(v || m) + 1);
   $('#tp-hoja').innerHTML = v ? tpVistaSVG(v, nro, lista.length || 1) : m ? tpHojaSVG(m, nro, lista.length || 1) : '';
   $('#tp-vop').hidden = !v; $('#tp-mop').hidden = !!v;
-  if (v) { const a = document.activeElement; if (a !== $('#tp-vnom')) $('#tp-vnom').value = v.nombre; if (a !== $('#tp-vprof')) $('#tp-vprof').value = tpN(v.prof || 0); $('#tp-vpuertas').checked = !v.sinPuertas; }
+  if (v) { const a = document.activeElement; if (a !== $('#tp-vnom')) $('#tp-vnom').value = v.nombre; if (a !== $('#tp-vprof')) $('#tp-vprof').value = tpN(v.prof || 0); }
   else tpPintarAper(m);
   tpAplicarZoom();
+  // Cerebrus (Coco 03/12): el botón de arriba muestra si la hoja que se ve lleva puertas y frentes (resaltado = sin)
+  const conP = v ? !v.sinPuertas : !!tp.op.puertas, bp = $('#tp-puertas');
+  bp.setAttribute('aria-pressed', String(conP)); bp.classList.toggle('sin', !conP); bp.disabled = !v && !m;
+  bp.textContent = conP ? '🚪 Con puertas y frentes' : '🚪 Sin puertas ni frentes';
 }
-// Cerebrus (Coco 03/12): LUPA para revisar una parte de la hoja. Con la lupa prendida, click = acercar ahí (×2),
-// Shift + click = alejar; con zoom se arrastra la hoja para moverla; "Hoja entera" vuelve. (La rueda del mouse desplaza, no acerca.)
+// Cerebrus (Coco 03/12): LUPA para revisar una parte de la hoja, un solo botón. Con la lupa prendida: click = acercar ahí (×3),
+// otro click = la hoja entera; con zoom se arrastra la hoja para moverla. Apagar la lupa vuelve a la hoja entera.
 tp.zoom = 1; tp.lupa = false;
 function tpAplicarZoom() {
   const h = $('#tp-hoja'), s = h && h.querySelector(':scope > .tp-svg');
-  $('#tp-zmenos').disabled = $('#tp-zent').disabled = tp.zoom <= 1.01;
   $('#tp-lupa').setAttribute('aria-pressed', String(tp.lupa));
   if (!h) return;
   h.classList.toggle('lupa', tp.lupa && !tp.planta);
@@ -7092,13 +7150,11 @@ function tpZoomA(z, cx, cy) {   // cx, cy: el punto de la pantalla que queda qui
   if (tp.lupa && z > 1) { cx = hr.left + hr.width / 2; cy = hr.top + hr.height / 2; }   // con la lupa, lo que se tocó queda en el medio
   h.scrollLeft += r1.left + fx * r1.width - cx; h.scrollTop += r1.top + fy * r1.height - cy;
 }
-$('#tp-lupa').addEventListener('click', () => { tp.lupa = !tp.lupa; tpAplicarZoom(); });
-$('#tp-zmenos').addEventListener('click', () => tpZoomA(tp.zoom / 2));
-$('#tp-zent').addEventListener('click', () => { tp.zoom = 1; tpAplicarZoom(); });
+$('#tp-lupa').addEventListener('click', () => { tp.lupa = !tp.lupa; if (!tp.lupa) tp.zoom = 1; tpAplicarZoom(); });
 $('#tp-hoja').addEventListener('pointerdown', (e) => {
   const h = e.currentTarget;
   if (tp.planta || e.button !== 0 || !e.target.closest('.tp-svg') || (!tp.lupa && tp.zoom <= 1.01)) return;
-  const x0 = e.clientX, y0 = e.clientY, sl = h.scrollLeft, st = h.scrollTop, shift = e.shiftKey;
+  const x0 = e.clientX, y0 = e.clientY, sl = h.scrollLeft, st = h.scrollTop;
   let movio = false;
   h.setPointerCapture(e.pointerId);
   const mover = (ev) => {
@@ -7108,7 +7164,7 @@ $('#tp-hoja').addEventListener('pointerdown', (e) => {
   };
   const soltar = (ev) => {
     h.classList.remove('moviendo'); h.removeEventListener('pointermove', mover); h.removeEventListener('pointerup', soltar); h.removeEventListener('pointercancel', soltar);
-    if (!movio && ev.type === 'pointerup' && tp.lupa) tpZoomA(shift ? tp.zoom / 2 : tp.zoom * 2, x0, y0);
+    if (!movio && ev.type === 'pointerup' && tp.lupa) { if (tp.zoom > 1.01) { tp.zoom = 1; tpAplicarZoom(); } else tpZoomA(3, x0, y0); }
   };
   h.addEventListener('pointermove', mover); h.addEventListener('pointerup', soltar); h.addEventListener('pointercancel', soltar);
 });
@@ -7169,6 +7225,10 @@ tpEl.addEventListener('click', (e) => {
     tp.vistas.splice(tp.vista + 1, 0, nv); tp.vista++; tpGuardarVistas(); tpPintarLista(); tpPintarHoja(); return;
   }
   if (va && e.target.closest('#tp-vquitar')) { tpBorrarVista(tp.vista); return; }
+  if (e.target.closest('#tp-puertas')) {   // Cerebrus (Coco 03/12): puertas y frentes de la hoja que se ve (vista por corte: esa vista; mueble: todas las hojas de muebles)
+    if (va) { va.sinPuertas = !va.sinPuertas; tpGuardarVistas(); } else tp.op.puertas = !tp.op.puertas;
+    tpPintarLista(); tpPintarHoja(); return;
+  }
   if (e.target.closest('#tp-cerrar')) cerrarPlanosTaller();
   else if (e.target.closest('#tp-imprimir')) imprimirPlanosTaller();
 });
@@ -7176,7 +7236,6 @@ tpEl.addEventListener('change', (e) => {
   const c = e.target;
   if (c.dataset.tpIn != null) { const m = tp.muebles[+c.dataset.tpIn]; if (c.checked) tp.fuera.delete(m.id); else tp.fuera.add(m.id); tpPintarLista(); tpPintarHoja(); }
   else if (c.dataset.tpVin != null) { const v = tp.vistas[+c.dataset.tpVin]; if (c.checked) tp.fuera.delete(v.id); else tp.fuera.add(v.id); tpPintarLista(); tpPintarHoja(); }
-  else if (c.id === 'tp-vpuertas') { const v = tp.vistas[tp.vista]; if (v) { v.sinPuertas = !c.checked; tpGuardarVistas(); tpPintarLista(); tpPintarHoja(); } }
   else if (c.dataset.op) { tp.op[c.dataset.op] = c.checked; tpEl.querySelectorAll(`[data-op="${c.dataset.op}"]`).forEach((o) => { o.checked = c.checked; }); tpPintarHoja(); }
 });
 $('#tp-tit').addEventListener('input', (e) => { tp.titulo = e.target.value; tpPintarHoja(); });

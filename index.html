@@ -888,6 +888,11 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V3h9v18"/><path d="M14 5.5 19.5 3.5v15.5L14 21"/><circle cx="16.6" cy="12" r=".9" fill="currentColor"/></svg>
           <span class="tl">Abrir</span>
         </button>
+        <!-- Cerebrus (02/12): bisagras, correderas y pistones dibujados (se prenden y se apagan) -->
+        <button class="tool" type="button" id="btn-herrajes" aria-pressed="true" hidden title="Mostrar u ocultar los herrajes dibujados: bisagras, correderas y pistones">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 10.5h8v3h-8"/><path d="M4 4v16"/></svg>
+          <span class="tl">Herrajes</span>
+        </button>
         <!-- lupita: abre una cajita para buscar piezas (la misma búsqueda que la lista del panel) -->
         <button class="tool" type="button" id="btn-search" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="search-pop" title="Buscar piezas por nombre, capa, mueble o nota">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
@@ -4652,6 +4657,7 @@ document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('clic
 $('#btn-fit').addEventListener('click', fitAll);
 $('#btn-measure').addEventListener('click', () => setMeasure(!measuring));
 $('#btn-abrir').addEventListener('click', () => setAbrir(!abrirMode));   // Cerebrus
+$('#btn-herrajes').addEventListener('click', () => verHerrajes(!herrVer));   // Cerebrus
 $('#abrir-cerrar-todo').addEventListener('click', () => cerrarTodo());
 $('#abrir-mano').addEventListener('click', () => cambiarMano());
 $('#abrir-salir').addEventListener('click', () => setAbrir(false));
@@ -5776,7 +5782,202 @@ function prepararAbrir() {
   $('#btn-abrir').hidden = !moviles.length;
   if (!moviles.length && abrirMode) setAbrir(false);
   if (typeof cbCeluPintar === 'function') { celuUlt = ''; cbCeluPintar(); }   // Cerebrus: celular (aparece "Abrir")
+  armarHerrajes();   // Cerebrus: bisagras, correderas y pistones dibujados
 }
+/* Cerebrus: HERRAJES DIBUJADOS (Coco, 02/12, "Camino A": los dibuja Iris sola con las reglas del taller; solo pantalla).
+   Bisagras: el eje a 100 mm del borde de arriba y del de abajo; cantidad con la regla del Cotizator: hasta 900 → 2 · 1600 → 3 · 2100 → 4 · más → 5 (repartidas
+   parejo). La cazoleta (Ø35) va en la puerta y se mueve con ella; el brazo y la base quedan en el lateral. Puerta que abre para
+   arriba: las bisagras en el canto de arriba y 2 pistones (uno por costado) que se estiran al abrir.
+   Correderas: telescópica (caja con laterales de madera) centrada en el alto del lateral del cajón, entre el lateral del cajón
+   y el del mueble; tandem (lateral de chapa, sin laterales de madera) = el costado de chapa alineado abajo con el piso y arriba
+   con la faja de fondo del cajón, y el riel debajo. La parte del cajón sale con el cajón; la del mueble queda.
+   Nada de esto es una pieza: no entra en la lista, el despiece, las notas ni el plano que se manda. */
+const nBisagras = (largoMM) => largoMM <= 900 ? 2 : largoMM <= 1600 ? 3 : largoMM <= 2100 ? 4 : 5;   // la misma regla que cobra el Cotizator (Coco 02/12)
+const herrMat = new THREE.MeshLambertMaterial({ color: 0x7d8792, side: THREE.DoubleSide });
+const herrMatCh = new THREE.MeshLambertMaterial({ color: 0xa9b1ba, side: THREE.DoubleSide });   // la chapa de la tandem, más clara
+let herrajes = [];   // { mesh } todo lo dibujado (para sacarlo y para el botón Herrajes)
+let herrVer = true;
+const _hY = new THREE.Vector3(0, 1, 0), _hV = new THREE.Vector3(), _hW = new THREE.Vector3();
+function herrQuitar() {
+  for (const h of herrajes) { h.mesh.parent?.remove(h.mesh); h.mesh.geometry.dispose(); }
+  herrajes = [];
+}
+function herrPoner(padre, mesh) {   // padre = pieza (su malla) o { grupo, base } si no hay una pieza fija a mano
+  if (padre.mesh) padre.mesh.add(mesh);
+  else { padre.grupo.add(mesh); mesh.position.copy(padre.base); }
+  mesh.visible = herrVer; mesh.raycast = () => {};
+  herrajes.push({ mesh });
+  return mesh;
+}
+function herrCaja(padre, mn, mx, mat = herrMat) {   // caja de mn a mx, en las coordenadas del dibujo
+  const d = [0, 1, 2].map((k) => Math.max(1e-6, Math.abs(mx[k] - mn[k])));
+  const g = new THREE.BoxGeometry(d[0], d[1], d[2]);
+  g.translate((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+  return herrPoner(padre, new THREE.Mesh(g, mat));
+}
+function herrCil(padre, centro, eje, radio, alto) {   // cilindro de "alto" sobre el eje (0, 1 o 2), centrado
+  const g = new THREE.CylinderGeometry(radio, radio, alto, 20);
+  const dir = new THREE.Vector3(); dir.setComponent(eje, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(_hY, dir));
+  g.translate(centro[0], centro[1], centro[2]);
+  return herrPoner(padre, new THREE.Mesh(g, herrMat));
+}
+function herrVara(padre, radio) {   // un cilindro de 1 de alto que después se estira entre dos puntos (pistones)
+  const m = herrPoner(padre, new THREE.Mesh(new THREE.CylinderGeometry(radio, radio, 1, 14), herrMat));
+  m.matrixAutoUpdate = true;
+  return m;
+}
+function herrEntre(m, a, b) {   // pone la vara m de a hasta b (coordenadas de su padre)
+  _hV.subVectors(b, a); const L = _hV.length() || 1e-6;
+  m.position.copy(a).addScaledVector(_hV, 0.5);
+  m.quaternion.setFromUnitVectors(_hY, _hV.multiplyScalar(1 / L));
+  m.scale.set(1, L, 1);
+}
+// el lateral (o techo) fijo del mueble que está junto a un canto: tabla finita en "ea", detrás de la puerta (arranca pegada)
+function herrLateral(cands, g, ea, borde, fdir, l0, l1, la, U) {
+  const { b, ta, s } = g;
+  let mejor = null, dist = 40 * U;
+  for (const q of cands) {
+    if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || /^(FDO|ZOC|LATE)\b/i.test(q.name)) continue;
+    const qb = cajaDe(q);
+    if (qb.d[ea] > 30 * U || qb.d[ta] < 60 * U) continue;
+    if (s > 0 ? (qb.mx[ta] < b.mn[ta] - 60 * U || qb.mn[ta] > b.mn[ta]) : (qb.mn[ta] > b.mx[ta] + 60 * U || qb.mx[ta] < b.mx[ta])) continue;
+    if (solapa(l0, l1, qb.mn[la], qb.mx[la]) <= 0) continue;
+    const cara = fdir > 0 ? qb.mx[ea] : qb.mn[ea];   // la cara que mira hacia adentro
+    const d = Math.abs(cara - (borde + fdir * 15 * U));
+    if (d < dist) { dist = d; mejor = { q, cara }; }
+  }
+  return mejor;
+}
+function herrFijo(lat, p) {   // dónde cuelgan las partes fijas: el lateral, o el grupo de la pieza en su lugar "cerrado"
+  return lat ? lat.q : { grupo: p.mesh.parent, base: (p._abBase || p.mesh.position).clone() };
+}
+function herrajesPuerta(mv, cands, U) {
+  const p = mv.pieces[0], { b, ta, wa, s } = mv.g, lado = mv.lado, sin = -s;
+  const arr = lado === 'arriba' || lado === 'abajo';
+  const ea = arr ? 2 : wa, la = arr ? wa : 2;
+  const fdir = arr ? (lado === 'arriba' ? -1 : 1) : Math.sign(mv.pivot.getComponent(wa) === b.mn[wa] ? 1 : -1);
+  const e0 = arr ? (lado === 'arriba' ? b.mx[2] : b.mn[2]) : mv.pivot.getComponent(wa);
+  const tb = mv.pivot.getComponent(ta);   // la cara de atrás de la puerta
+  const l0 = b.mn[la], l1 = b.mx[la], largo = (l1 - l0) / U;
+  const n = nBisagras(largo);
+  const ps = n === 1 ? [(l0 + l1) / 2] : Array.from({ length: n }, (_, i) => l0 + 100 * U + i * (l1 - l0 - 200 * U) / (n - 1));
+  const lat = herrLateral(cands, mv.g, ea, e0, fdir, l0, l1, la, U);
+  const li = lat ? lat.cara : e0 + fdir * 15 * U;
+  const fijo = herrFijo(lat, p);
+  const v3 = (e, l, t) => { const v = [0, 0, 0]; v[ea] = e; v[la] = l; v[ta] = t; return v; };
+  for (const z of ps) {
+    // cazoleta en la puerta (se mueve con ella)
+    herrCil(p, v3(e0 + fdir * 21.5 * U, z, tb + sin * 1 * U), ta, 17.5 * U, 4 * U);   // Metalla: cazoleta Ø35, 4 mm del canto
+    // brazo y base en el lateral
+    herrCaja(fijo, v3(li, z - 8 * U, tb + sin * 3 * U), v3(li + fdir * 12 * U, z + 8 * U, tb + sin * 58 * U));
+    herrCaja(fijo, v3(li, z - 20 * U, tb + sin * 18 * U), v3(li + fdir * 3 * U, z + 20 * U, tb + sin * 68 * U));
+  }
+  // pistones: puerta que abre para arriba, uno de cada costado
+  if (lado === 'arriba') {
+    mv.pist = [];
+    const h = b.d[2];
+    for (const [borde, fd] of [[b.mn[wa], 1], [b.mx[wa], -1]]) {
+      const lt = herrLateral(cands, mv.g, wa, borde, fd, b.mn[2], b.mx[2], 2, U);
+      const c = (lt ? lt.cara : borde + fd * 15 * U) + fd * 11 * U;
+      const p1 = new THREE.Vector3(...v3(0, 0, 0)), p2 = new THREE.Vector3();
+      const a = [0, 0, 0]; a[wa] = c; a[2] = b.mn[2] + 0.12 * h; a[ta] = tb + sin * 90 * U; p1.set(a[0], a[1], a[2]);
+      const d = [0, 0, 0]; d[wa] = c; d[2] = b.mx[2] - 0.3 * h; d[ta] = tb + sin * 14 * U; p2.set(d[0], d[1], d[2]);
+      const fx = herrFijo(lt, p);
+      const largoC = p1.distanceTo(p2);
+      mv.pist.push({ fx, p1, p2, puerta: p, cuerpo: herrVara(fx, 10 * U), vara: herrVara(fx, 4 * U), largoC });
+    }
+    herrPistones(mv);
+  }
+}
+function herrPistones(mv) {   // estira los pistones según cuánto está abierta la puerta
+  if (!mv.pist) return;
+  for (const k of mv.pist) {
+    const padre = k.fx.mesh || k.fx.grupo;
+    padre.updateMatrixWorld(true); k.puerta.mesh.updateMatrixWorld(true);
+    _hW.copy(k.p2); k.puerta.mesh.localToWorld(_hW); padre.worldToLocal(_hW);
+    const a = k.fx.mesh ? k.p1 : _hV.copy(k.p1).add(k.fx.base);
+    const A = a.clone();
+    herrEntre(k.vara, A, _hW);
+    const dir = _hW.clone().sub(A).normalize();
+    herrEntre(k.cuerpo, A, A.clone().addScaledVector(dir, 0.62 * k.largoC));
+  }
+}
+function herrajesCajon(mv, cands, U) {
+  const [fte, ...caja] = mv.pieces; if (!caja.length) return;
+  const { ta, wa, s, b: fb } = mv.g, sin = -s;
+  const atras = s > 0 ? fb.mn[ta] : fb.mx[ta];   // la cara de atrás del frente
+  const cajas = caja.map((q) => ({ q, b: cajaDe(q) }));
+  const lats = cajas.filter(({ b }) => b.d[wa] <= 25 * U && b.d[ta] > 150 * U && b.d[2] > 40 * U);
+  const mid = (Math.min(...cajas.map(({ b }) => b.mn[wa])) + Math.max(...cajas.map(({ b }) => b.mx[wa]))) / 2;
+  const latMueble = (cara, out, z0, z1, t0, t1, hasta = 30) => {   // el lateral del mueble del lado de afuera
+    let mejor = null, dist = hasta * U;
+    for (const q of cands) {
+      if (q.movil || RE_PUERTA.test(q.name) || RE_FRENTE.test(q.name) || /^(FDO|ZOC|LATE)\b/i.test(q.name)) continue;
+      const qb = cajaDe(q);
+      if (qb.d[wa] > 30 * U || qb.d[ta] < 150 * U || solapa(z0, z1, qb.mn[2], qb.mx[2]) <= 0) continue;
+      if (solapa(Math.min(t0, t1), Math.max(t0, t1), qb.mn[ta], qb.mx[ta]) < 0.5 * Math.abs(t1 - t0)) continue;   // a la par del cajón (no la pata de una isla)
+      const c = out > 0 ? qb.mn[wa] : qb.mx[wa], d = (c - cara) * out;
+      if (d >= -1 * U && d < dist) { dist = d; mejor = { q, cara: c }; }
+    }
+    return mejor;
+  };
+  const v3 = (e, z, t) => { const v = [0, 0, 0]; v[wa] = e; v[2] = z; v[ta] = t; return v; };
+  if (lats.length) {   // telescópica: al centro del alto del lateral del cajón
+    for (const { q, b } of lats) {
+      const out = b.c[wa] < mid ? -1 : 1, cara = out > 0 ? b.mx[wa] : b.mn[wa];
+      const lm = latMueble(cara, out, b.mn[2], b.mx[2], b.mn[ta], b.mx[ta]);
+      const gap = lm ? Math.min(15 * U, Math.max(8 * U, (lm.cara - cara) * out)) : 13 * U;
+      const zc = b.c[2], hh = Math.min(45 * U, b.d[2] - 6 * U) / 2;
+      herrCaja(q, v3(cara, zc - hh, b.mn[ta]), v3(cara + out * gap / 2, zc + hh, b.mx[ta]));   // la parte del cajón
+      herrCaja(herrFijo(lm, q), v3(cara + out * gap / 2, zc - hh, b.mn[ta]), v3(cara + out * gap, zc + hh, b.mx[ta]));   // la del mueble
+    }
+    return;
+  }
+  // tandem con lateral de chapa: alineado con el piso (abajo) y la faja de fondo (arriba)
+  const piso = cajas.filter(({ b }) => b.d[2] <= 25 * U && b.d[wa] > 100 * U).sort((x, y) => y.b.d[wa] * y.b.d[ta] - x.b.d[wa] * x.b.d[ta])[0];
+  if (!piso) return;
+  const lejos = (b) => Math.abs(b.c[ta] - atras);
+  const fdo = cajas.filter(({ b }) => b.d[ta] <= 25 * U && b.d[wa] > 100 * U && b.d[2] > 30 * U).sort((x, y) => lejos(y.b) - lejos(x.b))[0];   // la faja de fondo (la más lejos del frente)
+  const z0 = piso.b.mn[2], z1 = fdo ? fdo.b.mx[2] : z0 + 86 * U;
+  const t0 = atras, t1 = sin > 0 ? Math.max(piso.b.mx[ta], fdo ? fdo.b.mx[ta] : -Infinity) : Math.min(piso.b.mn[ta], fdo ? fdo.b.mn[ta] : Infinity);
+  for (const out of [-1, 1]) {
+    const dentro = fdo ? (out > 0 ? fdo.b.mx[wa] : fdo.b.mn[wa]) : (out > 0 ? piso.b.mx[wa] : piso.b.mn[wa]);
+    const lm = latMueble(dentro, out, z0, z1, t0, t1, 60);
+    // la chapa ocupa el lugar entre el cajón y el lateral del mueble (deja 3 mm), de 9 a 16 mm; sin lateral a la vista, 13
+    const esp = lm ? Math.min(16 * U, Math.max(9 * U, (lm.cara - dentro) * out - 3 * U)) : 13 * U;
+    const afuera = dentro + out * esp;
+    const ea0 = Math.min(dentro, afuera), ea1 = Math.max(dentro, afuera);
+    herrCaja(piso.q, v3(ea0, z0, t0), v3(ea1, z1, t1), herrMatCh);   // el costado de chapa (sale con el cajón)
+    const fj = herrFijo(lm, piso.q);
+    herrCaja(fj, v3(ea0, z0 - 10 * U, t0 + sin * 5 * U), v3(ea1, z0, t1));   // el riel (queda en el mueble)
+  }
+}
+function armarHerrajes() {
+  herrQuitar();
+  if (!model || !moviles.length) { $('#btn-herrajes').hidden = true; return; }
+  const U = 1 / (model.toMM || 1);
+  const conMod = !!(model.modulos && model.modulos.length);
+  const porMarco = new Map();
+  for (const p of model.pieces) { const k = conMod ? 'm' + p.mod : '*'; if (!porMarco.has(k)) porMarco.set(k, []); porMarco.get(k).push(p); }
+  for (const mv of moviles) {
+    const cands = porMarco.get(mv.marco) || model.pieces;
+    try {
+      if (mv.tipo === 'gira') { if (!/\bLAV/i.test(mv.pieces[0].name)) herrajesPuerta(mv, cands, U); }   // el panel del lavavajillas va pegado a su puerta: sin bisagras
+      else if (mv.tipo === 'sale') herrajesCajon(mv, cands, U);
+    } catch (e) { console.warn('Iris: no pude dibujar los herrajes de', mv.pieces[0]?.name, e); }
+  }
+  $('#btn-herrajes').hidden = !herrajes.length;
+  $('#btn-herrajes').setAttribute('aria-pressed', String(herrVer));
+  requestRender();
+}
+function verHerrajes(on) {
+  herrVer = !!on;
+  for (const h of herrajes) h.mesh.visible = herrVer;
+  $('#btn-herrajes').setAttribute('aria-pressed', String(herrVer));
+  requestRender();
+}
+
 // eje y ángulo de una puerta según el lado de la bisagra (también al cambiar la mano)
 function armarGiro(mv) {
   const { b, ta, n, r } = mv.g, lado = mv.lado;
@@ -5797,6 +5998,7 @@ function cambiarMano() {
   if (!mv || mv.tipo !== 'gira' || !(mv.lado === 'izq' || mv.lado === 'der')) return;
   mv.lado = mv.lado === 'izq' ? 'der' : 'izq';
   armarGiro(mv);
+  armarHerrajes();   // Cerebrus: las bisagras pasan al otro costado
   if (mv.obj) { mv.t = 0; ponerMovil(mv); animarMoviles(); } else ponerMovil(mv);
   requestRender(); pintarAbrirChip();
 }
@@ -5811,6 +6013,7 @@ function ponerMovil(mv) {
     p.mesh.position.copy(p._abBase).add(_abO);
     p.mesh.updateMatrixWorld(true);
   }
+  if (mv.pist) herrPistones(mv);   // Cerebrus: los pistones se estiran con la puerta
 }
 // la pieza como si estuviera cerrada (para mandar el plano)
 function matrizCerrada(p) {
@@ -6045,7 +6248,7 @@ function tpHerrajes(m) {
     const r = m.r.get(mv.pieces[0]);
     if (mv.tipo === 'gira') {
       const alto = mv.lado === 'arriba' || mv.lado === 'abajo' ? r.u1 - r.u0 : r.v1 - r.v0;   // bisagras por alto de puerta (regla del taller)
-      add(mv.pilastra ? 'Bisagra pilastra' : 'Bisagra', alto <= 900 ? 2 : alto <= 1600 ? 3 : alto <= 2100 ? 4 : 5);
+      add(mv.pilastra ? 'Bisagra pilastra' : 'Bisagra', nBisagras(alto));   // la regla del Cotizator: hasta 900 → 2 · 1600 → 3 · 2100 → 4 · más → 5
       if (mv.lado === 'arriba') add('Pistón', 2);
     } else if (mv.tipo === 'corre') add('Puerta corrediza (riel)', 1);
     else if (mv.tipo === 'sale' && mv.pieces.length > 1) {

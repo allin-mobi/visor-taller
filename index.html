@@ -6393,7 +6393,8 @@ function tpHerrajes(m) {
       add((latMadera || !caja ? 'Corredera telescópica' : 'Corredera tandem (lateral de chapa)') + (largo ? ' ' + largo : ''), 1);
     }
   }
-  if (m.zoc) add('Pata regulable', m.W > 1200 ? 6 : 4);
+  // Cerebrus (Coco 03/12): el placard va sobre BANQUINA (los ZOC), sin patas
+  if (m.zoc && !tpEsPlacard(m.pieces.map((p) => ({ p, r: m.r.get(p) })))) add('Pata regulable', m.W > 1200 ? 6 : 4);
   if (m.pieces.some((p) => /^COLG\b/i.test(nt(p)))) add('Colgador de alacena', 2);
   // Cerebrus (Coco 03/12): tiras LED del mueble (la capa LED no entra en el mueble: se buscan las que lo tocan), con su largo
   const cs = m.pieces.map(tpCaja), mn = [0, 1, 2].map((k) => Math.min(...cs.map((c) => c.mn[k])) - 5), mx = [0, 1, 2].map((k) => Math.max(...cs.map((c) => c.mx[k])) + 5);
@@ -6450,13 +6451,34 @@ function tpPerspectiva(m, items, libres, T) {
     if (!r) continue;
     const b0 = P - r.d1, b1 = P - r.d0;
     if (r.u1 - r.u0 < 0.5 || r.v1 - r.v0 < 0.5 || b1 - b0 < 0.5) continue;
-    caras.push({ k: (r.u0 + r.u1) / 2 - (b0 + b1) / 2 + (r.v0 + r.v1) / 2, q: [
+    caras.push({ k: (r.u0 + r.u1) / 2 - (b0 + b1) / 2 + (r.v0 + r.v1) / 2, c: { u0: r.u0, u1: r.u1, b0, b1, v0: r.v0, v1: r.v1 }, q: [
       [pr(r.u0, b0, r.v0), pr(r.u1, b0, r.v0), pr(r.u1, b0, r.v1), pr(r.u0, b0, r.v1)],   // frente
       [pr(r.u1, b0, r.v0), pr(r.u1, b1, r.v0), pr(r.u1, b1, r.v1), pr(r.u1, b0, r.v1)],   // costado derecho
       [pr(r.u0, b0, r.v1), pr(r.u1, b0, r.v1), pr(r.u1, b1, r.v1), pr(r.u0, b1, r.v1)]] });   // arriba
   }
   if (!caras.length) return '';
-  caras.sort((a, b) => a.k - b.k);
+  // Cerebrus (Coco 03/12): orden de pintado PIEZA CONTRA PIEZA (antes, por el centro: un estante largo de atrás salía por
+  // encima de la puerta). Si dos cajas se pisan en el dibujo, va después la que está del lado de quien mira: adelante, a la
+  // derecha o arriba de la otra. Si ninguna regla decide (o hay un círculo), manda el centro como antes
+  const n = caras.length;
+  for (const f of caras) { const xs = f.q.flat(); f.bb = [Math.min(...xs.map((p) => p[0])), Math.min(...xs.map((p) => p[1])), Math.max(...xs.map((p) => p[0])), Math.max(...xs.map((p) => p[1]))]; }
+  const delante = (a, b) => a.b1 <= b.b0 + 0.5 || a.u0 >= b.u1 - 0.5 || a.v0 >= b.v1 - 0.5;
+  const desp = Array.from({ length: n }, () => []), grado = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const A = caras[i], B = caras[j];
+    if (A.bb[0] >= B.bb[2] - 0.01 || B.bb[0] >= A.bb[2] - 0.01 || A.bb[1] >= B.bb[3] - 0.01 || B.bb[1] >= A.bb[3] - 0.01) continue;
+    const ab = delante(A.c, B.c), ba = delante(B.c, A.c);
+    if (ab && !ba) { desp[j].push(i); grado[i]++; } else if (ba && !ab) { desp[i].push(j); grado[j]++; }
+  }
+  const orden = [], hecho = new Array(n).fill(false);
+  for (let paso = 0; paso < n; paso++) {
+    let el = -1;
+    for (let i = 0; i < n; i++) if (!hecho[i] && grado[i] === 0 && (el < 0 || caras[i].k < caras[el].k)) el = i;
+    if (el < 0) for (let i = 0; i < n; i++) if (!hecho[i] && (el < 0 || grado[i] < grado[el] || (grado[i] === grado[el] && caras[i].k < caras[el].k))) el = i;
+    hecho[el] = true; orden.push(caras[el]);
+    for (const j of desp[el]) grado[j]--;
+  }
+  caras.splice(0, n, ...orden);
   const pts = caras.flatMap((f) => f.q.flat());
   const mnx = Math.min(...pts.map((p) => p[0])), mxx = Math.max(...pts.map((p) => p[0])), mny = Math.min(...pts.map((p) => p[1])), mxy = Math.max(...pts.map((p) => p[1]));
   let mejor = null;
@@ -6473,16 +6495,174 @@ function tpPerspectiva(m, items, libres, T) {
   for (const f of caras) for (const q of f.q) g += `<polygon points="${q.map(([x, y]) => (ox + x * k).toFixed(2) + ',' + (oy + y * k).toFixed(2)).join(' ')}"/>`;
   return T(ox + mnx * k, mejor.y0 + 3, 'PERSPECTIVA', 'class="tit"') + `<g class="persp">${g}</g>`;
 }
+/* Cerebrus (Coco 03/12): COTAS DE PLACARD ("Camino C": todo medido desde ABAJO DEL PISO del mueble, como se marca en el taller).
+   Placard = tiene verticales (VERT) y tapas o faja superior (TAPA/SUP), como dibuja biblioteca_PLACARES.
+   · arriba: ancho total y la luz de cada sector (entre verticales) · derecha: zócalo · piso · VERTICAL (alto total) · techo · faja
+   · sin puertas: en cada hueco una cota acumulada desde abajo del piso: EST hasta su filo de abajo, TAPA al eje con "R" (Rafix);
+     cada INT con su largo total; los anchos de los huecos que parte un INT; cajones: desde abajo de la pieza donde va la corredera
+     (CAJ, vertical o interno) hasta el medio del lateral del cajón, con "C" */
+const tpEsPlacard = (items) => items.some(({ p }) => /^VERT\b/i.test(nt(p))) && items.some(({ p }) => /^(TAPA|SUP)\b/i.test(nt(p)));
+function tpCotasPlacard(items, o) {
+  const { X, Y, W, H, top, sinHojas, T, dimH, dimV, cadena, e } = o;
+  const de = (re) => items.filter(({ p, r }) => r && re.test(nt(p)));
+  const verts = de(/^VERT\b/i), ints = de(/^INT\b/i), tps = de(/^TP\b/i).filter(({ r }) => r.v1 - r.v0 <= 40);
+  let c = dimH(X(0), X(W), top - 12.4, tpN(W), top - 0.6);
+  // Cerebrus (Coco 03/12): arriba, MINIFIX: desde la punta de afuera de cada TP de arriba hasta el CENTRO de cada divisor que
+  // tiene debajo (el eje de la perforación), con "M". Los verticales de las puntas (minifix a medio espesor) no se acotan.
+  const techos = tps.filter(({ r }) => r.v0 > Math.min(...tps.map((t) => t.r.v0)) + 100);
+  const vTecho = techos.length ? Math.max(...techos.map(({ r }) => r.v0)) : 0;
+  let hayM = false; const yaM = new Set();   // dos TP iguales (adelante y atrás) no repiten la cota
+  // Cerebrus (Coco 03/12): el ancho de cada TP de arriba visto de frente, en cadena (entre el total y la "M")
+  const tpArriba = techos.filter(({ r }) => r.v0 >= vTecho - 5);
+  if (tpArriba.length) c += cadena(tpArriba.flatMap(({ r }) => [r.u0, r.u1]), X, top - 7.5, false);
+  for (const { r: t } of tpArriba) {
+    const ejes = [...new Set(verts.filter(({ r }) => Math.abs(r.v1 - t.v0) <= 5 && r.d0 < t.d1 - 20 && r.d1 > t.d0 + 20).map(({ r }) => Math.round((r.u0 + r.u1) / 2 * 2) / 2))].filter((u) => u > t.u0 + 30 && u < t.u1 - 30).sort((x, y) => x - y);   // divisores justo debajo de ESE TP
+    const k = Math.round(t.u0) + ':' + ejes.join(','); if (!ejes.length || yaM.has(k)) continue; yaM.add(k);
+    hayM = true;
+    const y = top - 2.6, x0 = X(t.u0);
+    c += `<line x1="${x0.toFixed(2)}" y1="${y.toFixed(2)}" x2="${X(ejes[ejes.length - 1]).toFixed(2)}" y2="${y.toFixed(2)}"/><circle cx="${x0.toFixed(2)}" cy="${y.toFixed(2)}" r=".7"/>`;
+    for (const u of ejes) c += `<line x1="${X(u).toFixed(2)}" y1="${(y - 0.8).toFixed(2)}" x2="${X(u).toFixed(2)}" y2="${(y + 0.8).toFixed(2)}"/>` + T(X(u) - 0.6, y - 0.8, 'M ' + tpN(u - t.u0), 'text-anchor="end"');
+  }
+  // sin TP con divisores: la luz de cada sector, entre verticales (y las fajas laterales de canto)
+  if (!hayM) c += cadena([0, W, ...verts.flatMap(({ r }) => [r.u0, r.u1]), ...de(/^LATE\b/i).filter(({ r }) => r.u1 - r.u0 <= 40).flatMap(({ r }) => [r.u0, r.u1])], X, top - 2.6, false);
+  // derecha: zócalo · piso · vertical (alto total) · techo · faja superior
+  const pisoV = tps.length ? Math.min(...tps.map(({ r }) => r.v0)) : 0, pisos = tps.filter(({ r }) => r.v0 < pisoV + 5);
+  const techo = tps.filter(({ r }) => r.v0 > pisoV + 100).sort((a, b) => b.r.v1 - a.r.v1)[0];
+  const vt = [...verts].sort((a, b) => (b.r.v1 - b.r.v0) - (a.r.v1 - a.r.v0))[0];
+  const vs = [0, H, ...(pisos[0] ? [pisos[0].r.v0, pisos[0].r.v1] : []), ...(vt ? [vt.r.v0, vt.r.v1] : []), ...(techo ? [techo.r.v0, techo.r.v1] : [])];
+  const finos = [pisos[0], techo].filter(Boolean).map(({ r }) => [Math.round(r.v0 * 2) / 2, Math.round(r.v1 * 2) / 2]);
+  c += cadena(vs, Y, X(W) + 5, true, finos);
+  c += dimV(Y(H), Y(0), X(W) + 12, tpN(H));
+  if (!sinHojas) return c;
+  const refDe = (u) => { const t = pisos.find(({ r }) => r.u0 - 1 <= u && r.u1 + 1 >= u); return t ? t.r.v0 : pisoV; };
+  // cota acumulada desde abajo del piso: una línea con el origen (circulito), una marca por altura y el número debajo de la pieza
+  const acumulada = (x, ref, marcas, ancla = 'start') => {
+    if (!marcas.length) return '';
+    const sup = Math.max(...marcas.map((k) => k.v)), dx = ancla === 'start' ? 0.9 : -0.9;
+    let s = `<line x1="${x.toFixed(2)}" y1="${Y(ref).toFixed(2)}" x2="${x.toFixed(2)}" y2="${Y(sup).toFixed(2)}"/><circle cx="${x.toFixed(2)}" cy="${Y(ref).toFixed(2)}" r=".7"/>`;
+    for (const k of marcas) s += `<line x1="${(x - 0.8).toFixed(2)}" y1="${Y(k.v).toFixed(2)}" x2="${(x + 0.8).toFixed(2)}" y2="${Y(k.v).toFixed(2)}"/>` + T(x + dx, Y(k.ty != null ? k.ty : k.v) + 3, k.t, `text-anchor="${ancla}"`);
+    return s;
+  };
+  // estantes y tapas: agrupados por dónde empiezan (cada hueco su cota)
+  const grupos = new Map();
+  for (const it of items) {
+    if (!it.r || !/^(EST|TAPA)\b/i.test(nt(it.p)) || it.r.v1 - it.r.v0 > 40) continue;
+    const k = Math.round(it.r.u0); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it);
+  }
+  for (const [u0, g] of grupos) {
+    const ref = refDe(u0 + 20);
+    const marcas = g.map(({ p, r }) => /^TAPA\b/i.test(nt(p)) ? { v: (r.v0 + r.v1) / 2, ty: r.v0, t: 'R ' + tpN((r.v0 + r.v1) / 2 - ref) } : { v: r.v0, t: tpN(r.v0 - ref) });
+    c += acumulada(X(u0) + 2.5, ref, marcas);
+  }
+  // Cerebrus (Coco 03/12): MINIFIX en las TAPAS que tienen un interno: desde el filo de la tapa hasta el eje del interno, con "M".
+  // Arriba de la tapa donde el interno se apoya; si arriba cuelga de otra tapa que arranca en otro lado, también debajo de esa
+  const tapas = de(/^TAPA\b/i).filter(({ r }) => r.v1 - r.v0 <= 40);
+  const mTapa = new Map();
+  for (const { r } of ints) {
+    const u = Math.round((r.u0 + r.u1) / 2 * 2) / 2;
+    const toca = (t) => u > t.u0 + 30 && u < t.u1 - 30 && t.d0 < r.d1 - 20 && t.d1 > r.d0 + 20;
+    const bajo = tapas.find(({ r: t }) => Math.abs(t.v1 - r.v0) <= 5 && toca(t)), sobre = tapas.find(({ r: t }) => Math.abs(t.v0 - r.v1) <= 5 && toca(t));
+    const pon = (t, lado) => { if (!mTapa.has(t)) mTapa.set(t, { arriba: new Set(), abajo: new Set() }); mTapa.get(t)[lado].add(u); };
+    if (bajo) pon(bajo.r, 'arriba');
+    if (sobre && (!bajo || Math.abs(sobre.r.u0 - bajo.r.u0) > 1)) pon(sobre.r, 'abajo');
+  }
+  const lineaM = (t, ejes, y, ty) => {
+    const xs = [...ejes].sort((a, b) => a - b), x0 = X(t.u0);
+    let s = `<line x1="${x0.toFixed(2)}" y1="${y.toFixed(2)}" x2="${X(xs[xs.length - 1]).toFixed(2)}" y2="${y.toFixed(2)}"/><circle cx="${x0.toFixed(2)}" cy="${y.toFixed(2)}" r=".7"/>`;
+    for (const u of xs) s += `<line x1="${X(u).toFixed(2)}" y1="${(y - 0.8).toFixed(2)}" x2="${X(u).toFixed(2)}" y2="${(y + 0.8).toFixed(2)}"/>` + T(X(u) - 0.6, ty, 'M ' + tpN(u - t.u0), 'text-anchor="end"');
+    return s;
+  };
+  for (const [t, m] of mTapa) {
+    if (m.arriba.size) c += lineaM(t, m.arriba, Y(t.v1) - 1.0, Y(t.v1) - 1.8);   // arriba de la tapa, el número sobre la línea
+    if (m.abajo.size) c += lineaM(t, m.abajo, Y(t.v0) + 3.9, Y(t.v0) + 6.6);     // debajo del número "R" de la tapa
+  }
+  const conM = (v, it) => [...mTapa].some(([t, m]) => m.arriba.size && Math.abs(t.v1 - v) <= 5 && t.u0 <= it.r.u1 && t.u1 >= it.r.u0);
+  // internos: el ancho de los huecos que parte y su largo total
+  const libre =(v0, v1, largo, ocup, pref) => {   // centro donde "largo" pisa lo menos posible lo ocupado (empate: el más cerca de pref)
+    let mejor = null, menos = Infinity;
+    for (let cc = v0 + largo / 2; cc <= v1 - largo / 2 + 0.01; cc += 5) {
+      const pisa = ocup.reduce((t, [a, b]) => t + Math.max(0, Math.min(b, cc + largo / 2) - Math.max(a, cc - largo / 2)), 0);
+      if (pisa < menos - 0.5 || (Math.abs(pisa - menos) <= 0.5 && Math.abs(cc - pref) < Math.abs(mejor - pref))) { menos = pisa; mejor = cc; }
+    }
+    return mejor;
+  };
+  const verticales = items.filter(({ p, r }) => r && /^(VERT|INT|CAJ)\b/i.test(nt(p)) && r.u1 - r.u0 <= 40);
+  for (const it of ints) {
+    // a la altura del espacio libre más grande junto al interno (lejos de los estantes y sus números)
+    const hs = [it.r.v0, it.r.v1, ...items.filter(({ p, r }) => r && /^(EST|TAPA)\b/i.test(nt(p)) && r.v1 - r.v0 <= 40 && r.u0 <= it.r.u1 + 450 && r.u1 >= it.r.u0 - 450 && r.v0 > it.r.v0 && r.v1 < it.r.v1).flatMap(({ r }) => [r.v0, r.v1])].sort((a, b) => a - b);
+    // abajo del hueco (arriba van los números de los estantes); el hueco que arranca en una tapa con "M" queda último y, si no
+    // hay otro, la cota va más arriba para no pisarla
+    let vm = (it.r.v0 + it.r.v1) / 2, mejor = -Infinity;
+    for (let k = 1; k < hs.length; k++) {
+      const gap = hs[k] - hs[k - 1], m = conM(hs[k - 1], it), puntaje = gap - (m ? 4 * e : 0);
+      if (puntaje > mejor) { mejor = puntaje; vm = m ? Math.max(hs[k - 1] + 4.2 * e, hs[k] - 6.2 * e) : hs[k - 1] + Math.min(gap * 0.3, 2 * e); }   // con "M": justo debajo del número de la pieza de arriba
+    }
+    const en = verticales.filter(({ r }) => r.v0 <= vm && r.v1 >= vm).sort((a, b) => a.r.u0 - b.r.u0), i = en.indexOf(it);
+    if (en[i - 1] && en[i + 1]) { c += cadena([en[i - 1].r.u1, it.r.u0, it.r.u1, en[i + 1].r.u0], X, Y(vm), false); }
+    // el largo del interno: el número PARADO ARRIBA DEL INTERNO (en un recuadro blanco), donde no lo cruza un estante ni la
+    // cota de los huecos. Al costado no entraba: a 1:40 los números de los estantes llenan el hueco
+    const lg = tpN(it.r.v1 - it.r.v0), L = (lg.length * 1.75 + 1.2) * e, pref = (it.r.v0 + it.r.v1) / 2;
+    const oc = items.filter(({ p, r }) => r && /^(EST|TAPA)\b/i.test(nt(p)) && r.v1 - r.v0 <= 40 && r.u1 >= it.r.u0 - 30 && r.u0 <= it.r.u1 + 30).map(({ r }) => [r.v0 - 0.4 * e, r.v1 + 0.4 * e]);
+    if (en[i - 1] && en[i + 1]) oc.push([vm - 0.5 * e, vm + 0.5 * e]);
+    if (conM(it.r.v0, it)) oc.push([it.r.v0, it.r.v0 + 4 * e]);   // la "M" de la tapa donde se apoya
+    const cc = libre(it.r.v0 + 0.3 * e, it.r.v1 - 0.3 * e, L, oc, pref) ?? pref, xm = X((it.r.u0 + it.r.u1) / 2), yc = Y(cc);
+    c += `<rect class="fondo" x="${(xm - 1.45).toFixed(2)}" y="${(yc - L / e / 2).toFixed(2)}" width="2.9" height="${(L / e).toFixed(2)}" rx=".5"/>`;
+    c += T(xm + 1.05, yc, lg, `text-anchor="middle" transform="rotate(-90 ${(xm + 1.05).toFixed(2)} ${yc.toFixed(2)})"`);
+  }
+  // cajones: desde abajo de la pieza donde atornilla la corredera hasta el medio del lateral del cajón
+  const porBase = new Map();
+  for (const mv of new Set(items.map(({ p }) => p.movil).filter((mv) => mv && mv.tipo === 'sale'))) {
+    const caja = items.filter(({ p }) => mv.pieces.includes(p) && p !== mv.pieces[0]);
+    const lat = caja.filter(({ p, r }) => /^LAT\b/i.test(nt(p)) && r.u1 - r.u0 <= 30).sort((a, b) => a.r.u0 - b.r.u0);
+    if (!caja.length || !lat.length) continue;
+    const bu0 = Math.min(...caja.map(({ r }) => r.u0)), bu1 = Math.max(...caja.map(({ r }) => r.u1)), vm = (lat[0].r.v0 + lat[0].r.v1) / 2;
+    const base = verticales.concat(items.filter(({ p, r }) => r && /^LAT\b/i.test(nt(p)) && !mv.pieces.includes(p) && r.v1 - r.v0 > 300))
+      .filter(({ r }) => r.v0 <= vm && r.v1 >= vm && (Math.abs(r.u1 - bu0) <= 45 || Math.abs(r.u0 - bu1) <= 45))
+      .sort((a, b) => Math.min(Math.abs(a.r.u1 - bu0), Math.abs(a.r.u0 - bu1)) - Math.min(Math.abs(b.r.u1 - bu0), Math.abs(b.r.u0 - bu1)))[0];
+    if (!base) continue;
+    const k = base.p; if (!porBase.has(k)) porBase.set(k, { ref: base.r.v0, x: bu1, marcas: [] });
+    const q = porBase.get(k); q.x = Math.max(q.x, bu1); q.marcas.push({ v: vm, t: 'C ' + tpN(vm - base.r.v0) });
+  }
+  for (const q of porBase.values()) c += acumulada(X(q.x) - 2.5, q.ref, q.marcas, 'end');
+  return c;
+}
+// Cerebrus (Coco 03/12): detalle de la BANQUINA (zócalo) en planta, debajo de la vista de frente y con la misma escala:
+// las piezas ZOC vistas desde arriba (el frente arriba, pegado a la vista), el cuerpo punteado, anchos, fondo y retiro
+function tpBanquina(items, o) {
+  const { X, W, P, e, y0, T, cadena } = o;
+  const zoc = items.filter(({ p, r }) => r && /^ZOC\b/i.test(nt(p)));
+  if (!zoc.length) return '';
+  const Yd = (d) => y0 + (P - d) / e;
+  const alto = Math.round(Math.max(...zoc.map(({ r }) => r.v1 - r.v0)));
+  let s = T(X(0), y0 - 2.5, `BANQUINA · ZÓCALO EN PLANTA · alto ${alto}`, 'class="tit"');
+  const pisos = items.filter(({ p, r }) => r && /^TP\b/i.test(nt(p)) && r.v1 - r.v0 <= 40);
+  const zv = Math.min(...pisos.map(({ r }) => r.v0).concat([Infinity])), cuerpo = pisos.filter(({ r }) => r.v0 < zv + 5);
+  let g = '', hid = '';
+  for (const { r } of cuerpo) hid += `<rect x="${X(r.u0).toFixed(2)}" y="${Yd(r.d1).toFixed(2)}" width="${((r.u1 - r.u0) / e).toFixed(2)}" height="${((r.d1 - r.d0) / e).toFixed(2)}"/>`;
+  for (const { r } of zoc) { const w = (r.u1 - r.u0) / e, h = (r.d1 - r.d0) / e; if (w > 0.05 && h > 0.05) g += `<rect x="${X(r.u0).toFixed(2)}" y="${Yd(r.d1).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" class="pz"/>`; }
+  s += `<g class="hid">${hid}</g><g class="dib">${g}</g>`;
+  const d0 = Math.min(...zoc.map(({ r }) => r.d0)), d1 = Math.max(...zoc.map(({ r }) => r.d1));
+  const cf = cuerpo.length ? Math.max(...cuerpo.map(({ r }) => r.d1)) : P, ca = cuerpo.length ? Math.min(...cuerpo.map(({ r }) => r.d0)) : 0;
+  const zu0 = Math.min(...zoc.map(({ r }) => r.u0)), zu1 = Math.max(...zoc.map(({ r }) => r.u1)), yb = Yd(Math.min(d0, ca));
+  let c = cadena(zoc.flatMap(({ r }) => [r.u0, r.u1]), X, yb + 4, false);
+  c += o.dimH(X(zu0), X(zu1), yb + 9, tpN(zu1 - zu0), yb + 0.5);   // largo total de la banquina
+  c += cadena([cf, d1, d0, ca], Yd, X(W) + 5, true);   // retiro del frente · fondo de la banquina · retiro de atrás
+  return s + `<g class="cota">${c}</g>`;
+}
 function tpHojaSVG(m, nro, total) {
   const op = tp.op, cotas = op.cotas;
   const W = m.W, H = m.H, P = m.P;
   const ESC = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200];
   const vistas = (op.frente ? 1 : 0) + (op.corte ? 1 : 0), listas = op.despiece || op.herrajes || op.notas;
+  // Cerebrus (Coco 03/12): placard → cotas de placard y, debajo de la vista de frente, el detalle de la banquina (misma escala)
+  const itemsM = m.pieces.map((p) => ({ p, r: m.r.get(p) })), esPl = tpEsPlacard(itemsM);
+  const banq = !!(op.frente && esPl && itemsM.some(({ p }) => /^ZOC\b/i.test(nt(p))));
+  const hB = (k) => (banq ? P / k + (cotas ? 21 : 9) : 0);
   const anchoUsado = (k) => (op.frente ? W / k + (cotas ? 22 : 6) : 0) + (op.corte ? P / k + (cotas ? 16 : 6) : 0);
-  const entra = (k, ancho, alto) => anchoUsado(k) <= ancho && H / k + (cotas ? 10 : 4) <= alto;   // alto: desde arriba del mueble (y 34) hasta el pie (186) = 152
+  const entra = (k, ancho, alto) => anchoUsado(k) <= ancho && H / k + (cotas ? 10 : 4) + hB(k) <= alto;   // alto: desde arriba del mueble (y 34) hasta el pie (186) = 152
   const kA = ESC.find((k) => entra(k, listas ? 166 : 268, 152)) || 200;   // A: listas a la derecha
   const filasDesp = op.despiece ? tpDespiece(m).length : 0;
-  const yListas = (k) => Math.max(98, 34 + H / k + (cotas ? 16 : 8));   // B: las listas empiezan debajo del dibujo
+  const yListas = (k) => Math.max(98, 34 + H / k + (cotas ? 16 : 8) + hB(k));   // B: las listas empiezan debajo del dibujo
   const kB = ESC.find((k) => entra(k, 262, 100) && filasDesp * 2.6 + 10 <= 186 - yListas(k)) || 0;   // B: listas abajo
   const abajo = !!(listas && vistas && kB && kB <= kA);
   const e = abajo ? kB : kA;
@@ -6490,7 +6670,7 @@ function tpHojaSVG(m, nro, total) {
   const top = 34;   // arriba del mueble (Coco 03/12: rótulo más bajo, 8 mm)
   const Y = (v) => top + (H - v) / e;
   const piezasTodas = m.pieces.map((p) => ({ p, r: m.r.get(p) })), piezas = piezasTodas;
-  let x0 = 8, svg = '';
+  let x0 = 8, svg = '', xCorte = null;
   // ── VISTA DE FRENTE ──
   if (op.frente) {
     const X = (u) => x0 + u / e;
@@ -6526,7 +6706,8 @@ function tpHojaSVG(m, nro, total) {
       sim += `<polyline points="${ap[2].toFixed(2)},${ap[3].toFixed(2)} ${ap[0].toFixed(2)},${ap[1].toFixed(2)} ${ap[4].toFixed(2)},${ap[5].toFixed(2)}"/>`;
     }
     svg += `<text class="tit" x="${x0}" y="18">VISTA DE FRENTE${sinHojas ? ' · SIN PUERTAS NI FRENTES' : ''}</text><g class="dib">${g}</g><g class="hid">${hid}</g><g class="sim">${sim}</g>`;
-    if (cotas) {
+    if (cotas && esPl) svg += `<g class="cota">${tpCotasPlacard(piezas, { X, Y, W, H, top, sinHojas, T, dimH, dimV, cadena, e })}</g>`;
+    else if (cotas) {
       let c = '';
       c += dimH(X(0), X(W), top - 6, tpN(W), top - 0.6);
       // alturas: zócalo y cada frente (y las juntas, sin número)
@@ -6553,10 +6734,12 @@ function tpHojaSVG(m, nro, total) {
       if (hayLado) c += cadena([0, W, ...fs.flatMap(({ r }) => [r.u0, r.u1])], X, Y(0) + 5, false);
       svg += `<g class="cota">${c}</g>`;
     }
+    if (banq) svg += tpBanquina(piezasTodas, { X, W, P, e, y0: top + H / e + (cotas ? 14 : 7), T, cadena, dimH });
     x0 = X(W) + (cotas ? 22 : 8);
   }
   // ── CORTE LATERAL: plano vertical por el mueble (donde no hay un lateral o un divisor), mirando desde la derecha ──
   if (op.corte) {
+    xCorte = x0;
     const X = (h) => x0 + h / e;   // h = desde el frente hacia atrás
     const altos = piezas.filter(({ r }) => r.u1 - r.u0 <= 30 && r.v1 - r.v0 >= 0.5 * H);
     const corte = [0.5, 0.33, 0.67, 0.25, 0.75, 0.4, 0.6].map((f) => f * W).find((u) => !altos.some(({ r }) => r.u0 - 2 <= u && r.u1 + 2 >= u)) ?? W / 2;
@@ -6630,8 +6813,12 @@ function tpHojaSVG(m, nro, total) {
     const libres = [];
     if (abajo) libres.push([x0, 12, 275, yListas(e) - 3], [184, y - 4, 275, 186]);
     else {
-      libres.push(listas ? [cx, y - 4, 275, 186] : [x0, 12, 275, 186]);
-      if (listas && vistas) libres.push([8, top + H / e + (cotas ? 14 : 6), cx - 6, 186]);
+      libres.push(listas ? [cx, y + 2, 275, 186] : [x0, 12, 275, 186]);   // debajo del último renglón de las listas
+      if (listas && vistas) {
+        libres.push([8, top + H / e + (cotas ? 14 : 6) + hB(e), cx - 6, 186]);
+        // Cerebrus (Coco 03/12): debajo del corte lateral (la banquina solo ocupa el ancho de la vista de frente)
+        if (xCorte != null && hB(e)) libres.push([xCorte - 2, top + H / e + (cotas ? 14 : 6), cx - 6, 186]);
+      }
     }
     svg += tpPerspectiva(m, piezasTodas.filter(({ p }) => op.puertas || !tpEsHoja(p)), libres, T);
   }
@@ -7118,6 +7305,7 @@ const TP_CSS = `
 .tp-svg .cota line.ext{stroke-width:.1;opacity:.7}
 .tp-svg .cota text{fill:${TP_COTA};font-size:2.9px;paint-order:stroke;stroke:#fff;stroke-width:.7px;stroke-linejoin:round}
 .tp-svg .persp polygon{fill:#fff;stroke:#344054;stroke-width:.1;stroke-linejoin:round}
+.tp-svg .cota circle{fill:#fff;stroke:${TP_COTA};stroke-width:.14}
 .tp-svg .cota rect.fondo{fill:#fff;stroke:${TP_COTA};stroke-width:.12}
 .tp-svg .dib rect.mes{fill:#f2f4f7;stroke:#667085;stroke-width:.18}
 .tp-svg .dib rect.art{fill:none;stroke:#98a2b3;stroke-width:.15;stroke-dasharray:1 .6}

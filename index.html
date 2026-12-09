@@ -898,6 +898,11 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="10" width="18" height="4" rx="1"/><path d="M7 7V5M12 7V4M17 7V5M7 17v2M12 17v3M17 17v2"/></svg>
           <span class="tl">LED</span>
         </button>
+        <!-- Cerebrus (09/12): foto del dibujo 3D (sin botones, con lo elegido y las cotas) copiada para pegar -->
+        <button class="tool" type="button" id="btn-captura" hidden title="Captura de pantalla: copia el dibujo 3D tal como se ve (con las piezas elegidas y las cotas, sin botones) para pegarlo en una conversación con Ctrl+V">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4Z"/><circle cx="12" cy="13" r="3.4"/></svg>
+          <span class="tl">Captura</span>
+        </button>
         <!-- lupita: abre una cajita para buscar piezas (la misma búsqueda que la lista del panel) -->
         <button class="tool" type="button" id="btn-search" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="search-pop" title="Buscar piezas por nombre, capa, mueble o nota">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
@@ -1848,7 +1853,8 @@ function showModel(m) {
   // Cerebrus (Coco 03/12): Puertas / Fondos también en los planos de Rhino (por el nombre; lo que abre cuenta como puerta o frente)
   if (!m.cb) for (const p of m.pieces) { p.esPuerta = /^(PTA|FTE)\b/i.test(nt(p)); p.esFondo = /^FDO\b/i.test(nt(p)) && !/CAJ/i.test(nt(p)); }
   for (const mv of moviles) for (const q of (mv.tipo === 'sale' ? mv.pieces.slice(0, 1) : mv.pieces)) q.esPuerta = true;   // la puerta de vidrio: marco y vidrio
-  $('#btn-led').hidden = !m.pieces.some((p) => p.esLed);   // Cerebrus (03/12): tiras LED
+  $('#btn-led').hidden = !m.pieces.some((p) => p.esLed);
+  $('#btn-captura').hidden = false;   // Cerebrus (09/12): captura de pantalla   // Cerebrus (03/12): tiras LED
   verLed(ledVer);
   $('#filt-seg').hidden = !m.pieces.some((p) => p.esPuerta || p.esFondo);
   $('[data-filt="puertas"]').hidden = !m.pieces.some((p) => p.esPuerta);
@@ -4676,6 +4682,7 @@ $('#btn-measure').addEventListener('click', () => setMeasure(!measuring));
 $('#btn-abrir').addEventListener('click', () => setAbrir(!abrirMode));   // Cerebrus
 $('#btn-herrajes').addEventListener('click', () => verHerrajes(!herrVer));   // Cerebrus
 $('#btn-led').addEventListener('click', () => verLed(!ledVer));   // Cerebrus (03/12)
+$('#btn-captura').addEventListener('click', () => capturaPantalla());   // Cerebrus (09/12)
 $('#abrir-cerrar-todo').addEventListener('click', () => cerrarTodo());
 $('#abrir-mano').addEventListener('click', () => cambiarMano());
 $('#abrir-pist').addEventListener('click', () => cambiarPiston());   // Cerebrus (Coco 03/12): alacena con pistones
@@ -4768,6 +4775,7 @@ handleEl.addEventListener('keydown', (e) => {
 const celuQ = window.matchMedia('(max-width: 600px)');
 const $$c = (s) => [...document.querySelectorAll(s)];
 const CI = {
+  captura: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4Z"/><circle cx="12" cy="13" r="3.4"/></svg>',
   vista: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>',
   medir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>',
   mas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
@@ -4894,6 +4902,7 @@ function celuAbrirMas() {
     ['recuadro', CI.recuadro, 'Elegir varias con un recuadro', !!model],
     ['foto', CI.foto, 'Anotar con foto y voz', !!model && !$('#btn-foto-nota').disabled],
     ['mover', CI.mover, 'Mover módulos', !!model && !$('#ens-tools').hidden],
+    ['captura', CI.captura, 'Captura de pantalla', !!model],
     ['mandar', CI.mandar, 'Mandar el plano', !!model],
     ['pantalla', CI.pantalla, 'Pantalla completa', !fsBtn.hidden],
     ['otro', CI.carpeta, 'Abrir otro plano', true],
@@ -4913,6 +4922,7 @@ celuMasPop.addEventListener('click', (e) => {
   else if (k === 'recuadro') setBoxMode(true);
   else if (k === 'foto') abrirNotaRapida();
   else if (k === 'mover') setMoveMode(true);
+  else if (k === 'captura') capturaPantalla();
   else if (k === 'mandar') $('#btn-share').click();
   else if (k === 'pantalla') fsBtn.click();
   else if (k === 'otro') openOpenModal();
@@ -5352,6 +5362,79 @@ window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefa
 
 /* avisos */
 let toastT = 0;
+/* Cerebrus (09/12, Coco): Captura de pantalla. Saca el dibujo 3D TAL COMO SE VE (piezas elegidas en
+   amarillo, cotas con su número, puertas abiertas…) sin los botones de Iris, y lo deja copiado para
+   pegarlo con Ctrl+V. En el celular abre "Compartir" (WhatsApp, copiar…); si no se puede, la descarga. */
+function capturaLienzo() {
+  // el puntito del imán de Medir (lo que se está marcando) no va en la foto; las cotas hechas sí
+  const tempVis = tempGrp.visible; tempGrp.visible = false;
+  drawScene();   // se dibuja y se lee en el mismo momento (el lienzo 3D no guarda el dibujo entre cuadros)
+  const cv = renderer.domElement, out = document.createElement('canvas');
+  out.width = cv.width; out.height = cv.height;
+  const g = out.getContext('2d');
+  g.drawImage(cv, 0, 0);
+  tempGrp.visible = tempVis; requestRender();
+  // los números de las cotas son HTML encima del dibujo: se pintan arriba de la foto
+  const rc = cv.getBoundingClientRect(), k = cv.width / Math.max(1, rc.width);
+  labelsEl.querySelectorAll('.cota-chip').forEach((ch) => {
+    if (ch.hidden || ch.classList.contains('live') || !ch.offsetParent) return;
+    const st = getComputedStyle(ch);
+    if (st.visibility === 'hidden' || st.display === 'none' || +st.opacity === 0) return;
+    const r = ch.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const x = (r.left - rc.left) * k, y = (r.top - rc.top) * k, w = r.width * k, h = r.height * k;
+    if (x + w < 0 || y + h < 0 || x > out.width || y > out.height) return;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 4 * k; g.shadowOffsetY = 1 * k;
+    g.fillStyle = st.backgroundColor;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, (parseFloat(st.borderTopLeftRadius) || 5) * k); else g.rect(x, y, w, h);
+    g.fill();
+    g.restore();
+    g.textBaseline = 'middle';
+    const partes = ch.children.length ? [...ch.children] : [ch];
+    for (const el of partes) {
+      const cs = getComputedStyle(el), er = el.getBoundingClientRect();
+      g.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`;
+      g.fillStyle = cs.color;
+      g.fillText(el.textContent, (er.left - rc.left) * k, y + h / 2);
+    }
+  });
+  return out;
+}
+function capturaNombre() {
+  const d = new Date(), z = (n) => String(n).padStart(2, '0');
+  const base = (model && model.fileName) ? String(model.fileName).replace(/\.[^.]+$/, '') : 'Iris';
+  return `${base} ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.png`.replace(/[\\/:*?"<>|]+/g, ' ');
+}
+async function capturaPantalla() {
+  if (!model) return;
+  let out;
+  try { out = capturaLienzo(); } catch (err) { console.error(err); toast('No pude sacar la captura.', 'error'); return; }
+  const blobP = new Promise((res) => out.toBlob(res, 'image/png'));
+  const celu = document.documentElement.classList.contains('cb-celu');
+  // celular: Compartir (ahí aparecen WhatsApp, Copiar, Guardar…)
+  if (celu && navigator.canShare) {
+    try {
+      const file = new File([await blobP], capturaNombre(), { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    } catch (err) { if (err && err.name === 'AbortError') return; }
+  }
+  // compu: al portapapeles (el ClipboardItem se arma en el momento del click: así lo acepta también Safari)
+  try {
+    if (!navigator.clipboard || typeof ClipboardItem === 'undefined') throw new Error('sin portapapeles');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP })]);
+    toast('📷 Captura copiada. Pegala con Ctrl+V en la conversación.');
+    return;
+  } catch (err) { console.warn('Captura: no pude copiar al portapapeles', err); }
+  // último recurso: se descarga
+  try {
+    const url = URL.createObjectURL(await blobP);
+    const a = document.createElement('a'); a.href = url; a.download = capturaNombre();
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('📷 No se pudo copiar: la captura se descargó como imagen.');
+  } catch (err) { console.error(err); toast('No pude sacar la captura.', 'error'); }
+}
 function toast(msg, kind = '') {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast ' + kind; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), kind === 'error' ? 9000 : 4000);

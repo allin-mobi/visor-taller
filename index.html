@@ -507,6 +507,13 @@ div.note-hint { text-align: right; margin-top: 4px; }
 .nrow:hover { background: var(--paper); }
 .nrow-check { display: grid; place-items: center; padding: 11px 0 0 6px; cursor: pointer; }
 .nrow-check input, .note-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--done); cursor: pointer; }
+/* Cerebrus (11/12): el cuadradito de resolver, igual que en Cerebrus: vacío con borde punteado del color del tipo; resuelta = verde lleno con ✓ */
+.nrow-check input, .note-check input { appearance: none; -webkit-appearance: none; flex: none; width: 24px; height: 22px; border-radius: 6px; border: 1.5px dashed currentColor; background: transparent; display: inline-grid; place-items: center; color: #a9c4ee; font: 700 13px/1 Inter, system-ui, sans-serif; }
+.nrow-check.t-problema input, .note-check.t-problema input { color: #ff9a8c; }
+.nrow-check.t-tarea input, .note-check.t-tarea input { color: #f2b072; }
+.nrow-check input:not(:checked):hover::before, .note-check input:not(:checked):hover::before { content: '✓'; opacity: .55; }
+.nrow-check input:checked, .note-check input:checked { background: #3f7d3a; border: 1.5px solid #6fae6a; color: #fff; }
+.nrow-check input:checked::before, .note-check input:checked::before { content: '✓'; }
 .nrow-go { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; min-width: 0; padding: 10px 14px 10px 4px; border: 0; background: transparent; text-align: left; }
 .nrow.done .nrow-body span { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--done) 60%, transparent); }
 /* Cerebrus: casilla para ocultar los globitos de las resueltas */
@@ -3653,7 +3660,7 @@ function renderNotesTab() {
     return;
   }
   el.innerHTML = [...notes].sort((a, b) => a.n - b.n).map((n) => `<div class="nrow${n.done ? ' done' : ''}">
-      <label class="nrow-check" title="${n.done ? 'Resuelta: tocá para volver a pendiente' : 'Marcar como resuelta'}"><input type="checkbox" data-note-done="${n.id}"${n.done ? ' checked' : ''} aria-label="Resuelta"></label>
+      <label class="nrow-check t-${tipoDe(n)}" title="${n.done ? 'Resuelta: tocá para volver a pendiente' : 'Marcar como resuelta'}"><input type="checkbox" data-note-done="${n.id}"${n.done ? ' checked' : ''} aria-label="Resuelta"></label>
       <button type="button" class="nrow-go" data-note="${n.id}"><span class="note-n${tipoCls(n)}">${noteIcon(n)}${n.n}</span>
         <span class="nrow-body"><b>${esc(noteScopeLabel(n))} <span class="note-etq">${etqNota(n)}</span></b><span>${esc(n.text)}</span></span></button>${(n.fotos || []).length ? `<div class="nrow-fotos">${fotosHTML(n.fotos)}</div>` : ''}</div>`).join('');
   hidratarFotos(el);   // Cerebrus
@@ -3688,7 +3695,7 @@ function notesBlockHTML(ids) {
       <div class="note-top"><span class="note-n${tipoCls(n)}">${noteIcon(n)}${n.n}</span><span class="note-scope">${esc(noteScopeLabel(n))}</span><span class="note-etq">${etqNota(n)}</span></div>
       ${editing ? editor() : `<p class="note-text">${esc(n.text)}</p>${fotosHTML(n.fotos)}
       <div class="note-foot">
-        <label class="note-check"><input type="checkbox" data-note-done="${n.id}"${n.done ? ' checked' : ''}> ${n.done ? 'Resuelto' : 'Marcar como resuelto'}${n.done && n.doneAt ? ` <span class="note-when">${esc(whenText(n.doneAt))}</span>` : ''}</label>
+        <label class="note-check t-${tipoDe(n)}"><input type="checkbox" data-note-done="${n.id}"${n.done ? ' checked' : ''}> ${n.done ? 'Resuelto' : 'Marcar como resuelto'}${n.done && n.doneAt ? ` <span class="note-when">${esc(whenText(n.doneAt))}</span>` : ''}</label>
         ${puedeEditarNota(n) ? `<span class="note-acts"><button type="button" class="link" data-act="note-edit" data-note="${n.id}">Editar</button><button type="button" class="link" data-act="note-del" data-note="${n.id}">Borrar</button></span>` : ''}
       </div>${firmaNota(n)}`}</li>`;
   }).join('');

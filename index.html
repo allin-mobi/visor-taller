@@ -5532,13 +5532,16 @@ function pedirSesionCB() {
   });
 }
 async function openFiles(list) {
+  const elegidos = [...list];   // Cerebrus: copiar YA; el botón (y el arrastre) vacían la lista mientras se espera al usuario
   if (!(await pedirSesionCB())) return;   // Cerebrus: planos propios solo con usuario
-  const files = [...list].filter((f) => /\.(3dm|obj|mtl|html?)$/i.test(f.name));
+  const files = elegidos.filter((f) => /\.(3dm|obj|mtl|html?)$/i.test(f.name));
   if (!files.some((f) => /\.(3dm|obj|html?)$/i.test(f.name))) {
     toast('Ese tipo de archivo no lo puedo abrir. Usá un .3dm (el archivo de Rhino), un .obj o un plano compartido (.html).', 'error');
     return;
   }
-  const bufs = await Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() })));
+  let bufs;
+  try { bufs = await Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() }))); }
+  catch (e) { console.error(e); toast('No pude leer el archivo: cambió o se guardó justo ahora. Elegilo de nuevo.', 'error'); return; }   // Cerebrus
   if (await openBuffers(bufs)) addRecent(bufs);
 }
 async function openBuffers(bufs, siYaHayOtro) {   // Cerebrus: siYaHayOtro() → true = no pisar el modelo que ya abrió Cerebrus

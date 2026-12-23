@@ -1187,6 +1187,12 @@ const ICON_EYE_OFF ='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 /* ---------------------------------------------------------------------
    Escena 3D
    --------------------------------------------------------------------- */
+// Cerebrus: con el navegador achicado (zoom 90 %, 80 %…) la escala de la pantalla es menor que 1 y la
+// rueda de OrbitControls 0.160 la usa sin decimales (0,9 → 0): divide por cero, el acercamiento da
+// "infinito" y desaparece todo con un solo toque de rueda. Acá Iris nunca ve una escala menor que 1
+// (dibuja igual o un poquito más nítido). En three.js ≥ 0.161 ya no hace falta. (Coco, 23/12)
+const escalaReal = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')?.get;
+if (escalaReal) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.max(1, escalaReal.call(window) || 1) });
 const stageEl = $('#stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));

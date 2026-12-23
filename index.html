@@ -478,7 +478,7 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .note-pin:hover, .note-pin:focus-visible { background: #c94a06; outline: none; }
 .tip .tip-note { display: flex; gap: 5px; align-items: flex-start; margin-top: 6px; max-width: 300px; white-space: normal; font-style: normal; color: var(--note-on-ink); }
 .tip .tip-note svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
-.tip .tip-note span { margin: 0; font-family: var(--font-ui); opacity: 1; }
+.tip .tip-note span { margin: 0; font-family: var(--font-ui); opacity: 1; white-space: pre-wrap; }   /* Cerebrus: cada cosa en su renglón */
 .notes { display: grid; gap: 8px; margin-top: 12px; }
 .note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .note { padding: 9px 10px; border-radius: var(--r); background: var(--note-soft); border-left: 3px solid var(--note); }
@@ -6892,9 +6892,12 @@ function tpHojaSVG(m, nro, total) {
     const porLinea = Math.floor(cw / 1.45);
     for (const n of ns) {
       const tipo = tipoDe(n), col = tipo === 'problema' ? '#d92d20' : tipo === 'tarea' ? '#c4600a' : '#1d5ca6';
-      const pal = String(n.text || '').replace(/\s+/g, ' ').trim().split(' '), lineas = [];
+      const lineas = [];
       let l = (tipo === 'problema' ? 'Problema' : tipo === 'tarea' ? 'Tarea' : 'Nota') + ' ' + (n.n || '') + ' · ';
-      for (const w of pal) { if ((l + w).length > porLinea) { lineas.push(l); l = '   '; } l += w + ' '; }
+      String(n.text || '').trim().split(/\n+/).forEach((ren, k) => {   // Cerebrus: respeta los renglones como se escribieron
+        if (k) { lineas.push(l); l = '   '; }
+        for (const w of ren.replace(/\s+/g, ' ').trim().split(' ')) { if ((l + w).length > porLinea) { lineas.push(l); l = '   '; } l += w + ' '; }
+      });
       lineas.push(l + (n.autor ? '(' + n.autor + ')' : ''));
       for (const [i, t] of lineas.entries()) { y += 3.8; if (y > 186) break; side += T(cx, y, t, `class="txt" ${i ? '' : `fill="${col}" font-weight="600"`}`); }
       y += 1;

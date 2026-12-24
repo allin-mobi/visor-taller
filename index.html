@@ -476,6 +476,16 @@ kbd { font: 500 12px/1 var(--font-num); padding: 3px 6px; border: 1px solid var(
 .note-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px 4px 6px; border: 2px solid #fff; border-radius: 999px; background: #e8590c; color: #fff; font: 700 12px/1 var(--font-num); box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: pointer; }
 .note-pin svg { width: 14px; height: 14px; }
 .note-pin:hover, .note-pin:focus-visible { background: #c94a06; outline: none; }
+/* Cerebrus (Coco, 24/12): herrajes especiales del presupuesto (cubiertero, piso de chapa…): círculo con la llave sobre el mueble */
+.herr-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #3a3128; color: #ffd27a; box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: pointer; }
+.herr-pin svg, .herr-esp h4 svg { width: 14px; height: 14px; }
+.herr-pin:hover, .herr-pin:focus-visible { background: #6b4a1e; outline: none; }
+.herr-esp { margin: 10px 12px 4px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.herr-esp h4 { margin: 0 0 4px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.herr-esp button { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; padding: 7px 2px; cursor: pointer; }
+.herr-esp button:disabled { cursor: default; opacity: .75; }
+.herr-esp b { display: block; font-size: 13px; } .herr-esp span { font-size: 12.5px; color: var(--muted); }
+.herr-line { margin: 8px 0; font-size: 13px; line-height: 1.4; } .herr-line b { font-weight: 600; }
 .tip .tip-note { display: flex; gap: 5px; align-items: flex-start; margin-top: 6px; max-width: 300px; white-space: normal; font-style: normal; color: var(--note-on-ink); }
 .tip .tip-note svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
 .tip .tip-note span { margin: 0; font-family: var(--font-ui); opacity: 1; white-space: pre-wrap; }   /* Cerebrus: cada cosa en su renglón */
@@ -989,6 +999,7 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
       <div class="panel" id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
         <!-- Cerebrus: los globitos de las resueltas no se ven (las piezas siguen delineadas en verde); se pueden mostrar acá (Coco, 02/12). Solo en esta pantalla. -->
         <label class="notes-ocultar" id="notes-ocultar" hidden><input type="checkbox" id="chk-mostrar-resueltas"> Mostrar notificaciones resueltas <small>(sin tildar: no se ven, las piezas quedan marcadas en verde)</small></label>
+        <div class="herr-esp" id="herr-esp" hidden></div><!-- Cerebrus: herrajes especiales del presupuesto (24/12) -->
         <div class="list" id="notes-list"></div>
       </div>
       <!-- Cerebrus: las cotas en una lista, con ojito para ocultarlas (Coco, 26/11). Ocultar es solo en esta pantalla. -->
@@ -2274,6 +2285,7 @@ function renderCard0() {
       ${dimsHTML(p.dims)}
       ${ws ? `<p class="world">Según los ejes del modelo: X <b>${mm(ws[0])}</b> · Y <b>${mm(ws[1])}</b> · Z <b>${mm(ws[2])}</b></p>` : ''}
       ${p.approx ? '<p class="warn-line">Medida aproximada: el archivo no guardó la forma exacta de esta pieza.</p>' : ''}
+      ${herrCardHTML([p.i])}
       ${notesBlockHTML([p.i])}
       ${actions(sameMueble > 1 ? `<button class="btn small" type="button" data-act="mueble">Todo el mueble (${sameMueble})</button>` : '')}
       ${extra.length ? `<details class="extra"><summary>Más datos de la pieza</summary><dl>${extra.map(([kk, v]) => `<dt>${esc(KEY_LABELS[kk] || kk)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details>` : ''}
@@ -2285,6 +2297,7 @@ function renderCard0() {
     cardEl.innerHTML = `<div class="card-head"><span class="eyebrow">Selección</span><button class="x" type="button" data-act="clear" aria-label="Soltar la selección">×</button></div>
       <h2 class="pname">${ps.length} piezas</h2>
       <p class="summary">${summary}</p>
+      ${herrCardHTML(ps.map((p) => p.i))}
       ${notesBlockHTML(ps.map((p) => p.i))}
       ${actions()}
       ${ensCardHTML()}`;   // Cerebrus
@@ -3582,6 +3595,7 @@ function saveNotes() {
 }
 function loadNotes(m) {
   desconectarAlmacen();   // otro modelo: Cerebrus vuelve a conectar si es una obra
+  ponerHerrajes([]);
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(notesKey()) || 'null'); } catch (e) { /* nada */ }
   notes = notesFromSaved(saved || m.sharedNotes || []);
@@ -3635,6 +3649,7 @@ function ponerMostrarResueltas(v) {
   placePins(); requestRender();
 }
 function placePins() {
+  for (const h of herrEsp) if (h.pin) { const vis = herrVer && h.ids.some((i) => model.pieces[i] && model.pieces[i].mesh.visible); h.pin.hidden = !vis; if (vis) placeAt(h.pin, h.center); }   // Cerebrus
   for (const n of notes) {
     if (!n.pin) continue;
     const vis = n.pieces.some((i) => model.pieces[i].mesh.visible) && (mostrarResueltas || !n.done);
@@ -3655,6 +3670,60 @@ labelsEl.addEventListener('mouseover', (e) => {
   showTipAt(pin.offsetLeft, pin.offsetTop);
 });
 labelsEl.addEventListener('mouseout', (e) => { if (e.target.closest('.note-pin')) tipEl.hidden = true; });
+
+/* Cerebrus (Coco, 24/12): HERRAJES ESPECIALES del presupuesto. Cerebrus manda la lista (qué lleva cada mueble) y acá se busca el mueble:
+   en el plano básico por el código fijo de sus piezas; en un plano de Rhino por el código al final del nombre (LAT B1 → B1).
+   Se ven como un círculo con la llave (botón Herrajes los esconde), en la ficha de la pieza, arriba de las Notas y en la hoja
+   de taller de ese mueble. El que no se encuentra en el dibujo queda en la lista, dicho. */
+let herrLista = [], herrEsp = [];
+const ICON_LLAVE = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M10.3 1.8a3.6 3.6 0 0 0-3.6 4.7L2 11.2 4.8 14l4.7-4.7a3.6 3.6 0 0 0 4.5-4.6l-2.2 2.2-2-.6-.6-2z"/></svg>';
+function ponerHerrajes(lista) {
+  herrLista = Array.isArray(lista) ? lista : [];
+  herrEsp.forEach((h) => h.pin && h.pin.remove()); herrEsp = [];
+  if (!model) return;
+  if (!herrLista.length) { herrEnLista(); return; }
+  let muebles = null;
+  for (const h of herrLista) {
+    const grupos = new Map();
+    if (h.uid) for (const p of model.pieces) if (p.uid && String(p.uid).startsWith(h.uid + '#')) { const k = String(p.uid).slice(0, h.uid.length + 1 + String(p.uid).slice(h.uid.length + 1).search(/\D|$/)); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p.i); }
+    if (!grupos.size && h.cod) {
+      if (!muebles) { try { muebles = tpArmarMuebles(); } catch (e) { console.warn('Iris: no pude buscar los muebles por código', e); muebles = []; } }
+      for (const m of muebles) { const c = String(m.codigo).replace(/ \(\d+\)$/, '').toUpperCase(); if (c === h.cod || c.endsWith(' ' + h.cod)) grupos.set(m.id, m.pieces.map((p) => p.i)); }
+    }
+    if (grupos.size) for (const ids of grupos.values()) herrEsp.push({ h, ids }); else herrEsp.push({ h, ids: [] });
+  }
+  herrPines(); herrEnLista(); renderCard();
+}
+function herrPines() {
+  for (const e of herrEsp) {
+    if (!e.ids.length) continue;
+    const box = new THREE.Box3(); for (const i of e.ids) box.expandByObject(model.pieces[i].mesh);
+    e.center = box.getCenter(new THREE.Vector3()); e.center.z = box.max.z - (box.max.z - box.min.z) * 0.12;   // arriba del mueble: no tapa el globito de una nota
+    if (!e.pin) {
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'herr-pin'; el.innerHTML = ICON_LLAVE;
+      el.setAttribute('aria-label', 'Herrajes de ' + e.h.nombre + ': ' + e.h.txt);
+      el.addEventListener('click', () => { selectPieces(e.ids); tipEl.hidden = true; if (matchMedia('(hover: none)').matches) toast(e.h.nombre + ': ' + e.h.txt); });
+      el.addEventListener('mouseover', () => { tipEl.innerHTML = '<b>' + esc(e.h.nombre) + '</b><span style="white-space:normal">' + esc(e.h.txt) + '</span>'; showTipAt(el.offsetLeft, el.offsetTop); });
+      el.addEventListener('mouseout', () => { tipEl.hidden = true; });
+      e.pin = el; labelsEl.append(el);
+    }
+  }
+  if (herrEsp.some((e) => e.pin)) $('#btn-herrajes').hidden = false;
+  requestRender();
+}
+function herrEnLista() {
+  const el = $('#herr-esp'); if (!el) return;
+  el.hidden = !herrLista.length;
+  el.innerHTML = !herrLista.length ? '' : '<h4>' + ICON_LLAVE + 'Herrajes especiales</h4>' + herrLista.map((h, k) => { const hay = herrEsp.some((e) => e.h === h && e.ids.length);
+    return '<button type="button" data-herr="' + k + '"' + (hay ? '' : ' disabled') + '><b>' + esc(h.nombre) + '</b><span>' + esc(h.txt) + (hay ? '' : h.uid ? ' · no lo encontré en este plano' : ' · sin mueble asignado') + '</span></button>'; }).join('');
+}
+$('#herr-esp').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-herr]'); if (!b) return;
+  const ids = herrEsp.filter((x) => x.h === herrLista[+b.dataset.herr]).flatMap((x) => x.ids); if (!ids.length) return;
+  selectPieces(ids); fitSelection(); lowerSheet();
+});
+const herrDe = (ids) => [...new Set(herrEsp.filter((e) => e.ids.some((i) => ids.includes(i))).map((e) => e.h))];
+const herrCardHTML = (ids) => herrDe(ids).slice(0, 4).map((h) => '<p class="herr-line"><b>Herrajes especiales · ' + esc(h.nombre) + ':</b> ' + esc(h.txt) + '</p>').join('');
 
 function renderNotesTab() {
   const el = $('#notes-list');
@@ -4496,6 +4565,7 @@ function pickUnits(us, mode = 'replace') {
 }
 function savePositions() {
   if (notes.length) renderPins();   // los globitos de las notas siguen a su módulo
+  if (herrEsp.length) herrPines();
   if (!puedeMover() || !model.cb.guardarPosiciones) return;
   try { model.cb.guardarPosiciones(model.modulos.map((u) => ({ ref: u.ref, pos: unitPos(u) }))); }
   catch (e) { console.error(e); toast('No se pudo guardar la ubicación de los módulos.', 'error'); }
@@ -5593,6 +5663,7 @@ async function conectarAlmacen(alm) {
   desconectarAlmacen();
   if (!model || !alm) return false;
   almacen = alm;
+  if (alm.herrajes) ponerHerrajes(alm.herrajes);
   const lista = await alm.cargar();
   if (almacen !== alm) return false;
   notes = notesFromSaved(lista);
@@ -6122,13 +6193,14 @@ function armarHerrajes() {
       else if (mv.tipo === 'sale') herrajesCajon(mv, cands, U);
     } catch (e) { console.warn('Iris: no pude dibujar los herrajes de', mv.pieces[0]?.name, e); }
   }
-  $('#btn-herrajes').hidden = !herrajes.length;
+  $('#btn-herrajes').hidden = !herrajes.length && !herrEsp.some((e) => e.pin);
   $('#btn-herrajes').setAttribute('aria-pressed', String(herrVer));
   requestRender();
 }
 function verHerrajes(on) {
   herrVer = !!on;
   for (const h of herrajes) h.mesh.visible = herrVer;
+  placePins();
   $('#btn-herrajes').setAttribute('aria-pressed', String(herrVer));
   requestRender();
 }
@@ -6503,6 +6575,8 @@ function tpHerrajes(m) {
   }
   return out;
 }
+/* Cerebrus: los que se asignaron a este mueble en el presupuesto (24/12) */
+function tpEspeciales(m) { return herrDe(m.pieces.map((p) => p.i)).flatMap((h) => h.lista || []); }
 function tpNotas(m) {
   const idx = new Set(m.pieces.map((p) => p.i));
   return notes.filter((n) => !n.done && (n.pieces || []).some((i) => idx.has(i))).sort((a, b) => (a.n || 0) - (b.n || 0));
@@ -6888,6 +6962,7 @@ function tpHojaSVG(m, nro, total) {
     y += 1; side += `<line x1="${cx}" y1="${y}" x2="277" y2="${y}" class="fuerte"/>`;
     if (!hs.length) { y += 3.6; side += T(cx, y, '— (no se ven puertas ni cajones)', 'class="txt"'); }
     for (const h of hs) { y += 4; side += T(cx, y, h.n + ' × ' + h.t, 'class="txt"'); }
+    for (const h of tpEspeciales(m)) { y += 4; side += T(cx, y, h.n + ' × ' + h.t + ' · del presupuesto', 'class="txt" font-weight="700"'); }
     y += 7;
   }
   if (op.notas) {
@@ -7676,7 +7751,7 @@ function imprimirPlanosTaller() {
   setTimeout(() => window.print(), 50);
 }
 $('#btn-taller')?.addEventListener('click', abrirPlanosTaller);
-window.__visor = { abrirPlanosTaller, conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
+window.__visor = { ponerHerrajes, abrirPlanosTaller, conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
   abrirModelo, soltarTodo, permitirMover, get moviles() { return moviles; }, setAbrir, tocarMovil, cerrarTodo, cambiarMano };   // Cerebrus: abrirModelo, soltarTodo, permitirMover · Abrir puertas y cajones
 
 /* ---------------------------------------------------------------------

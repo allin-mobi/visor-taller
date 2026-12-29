@@ -950,7 +950,7 @@ html.cb-celu .toast { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
       <div class="notice" id="notice" hidden role="status"><p id="notice-text"></p><button type="button" id="notice-x" aria-label="Cerrar aviso">×</button></div>
       <div class="scale-note" id="scale-note" hidden><i></i>Cuadrícula de 10&nbsp;cm</div>
       <div class="labels" id="labels"></div>
-      <div class="abrir-chip" id="abrir-chip" hidden role="status"><span id="abrir-chip-txt"></span><button type="button" id="abrir-mano" hidden title="Pasar la bisagra de esta puerta al otro costado (queda guardado en esta compu)">⇄ Cambiar mano</button><button type="button" id="abrir-pist" hidden title="Alacena: abrir esta puerta para arriba con pistones, o volver a bisagra común (queda guardado en esta compu)">↥ Pistón</button><button type="button" id="abrir-cerrar-todo">Cerrar todo</button><button type="button" id="abrir-salir" aria-label="Dejar de abrir">×</button></div>
+      <div class="abrir-chip" id="abrir-chip" hidden role="status"><span id="abrir-chip-txt"></span><button type="button" id="abrir-mano" hidden title="Pasar la bisagra de esta puerta al otro costado (queda guardado)">⇄ Cambiar mano</button><button type="button" id="abrir-pist" hidden title="Alacena: abrir esta puerta para arriba con pistones, o volver a bisagra común (queda guardado en esta compu)">↥ Pistón</button><button type="button" id="abrir-cerrar-todo">Cerrar todo</button><button type="button" id="abrir-salir" aria-label="Dejar de abrir">×</button></div>
       <div class="pick-rect" id="pick-rect" hidden></div>
       <div class="sel-rect" id="sel-rect" hidden><span></span></div>
       <div class="pick-bar" id="pick-bar" hidden role="status">
@@ -3752,6 +3752,12 @@ $('#notes-list').addEventListener('click', (e) => {
   selectPieces(n.pieces); fitSelection(); lowerSheet();
 });
 
+// Cerebrus: abrir el plano parado en UNA anotación (desde «Hoy»): elige sus piezas y las encuadra, igual que tocarla en la lista
+function irANota(uuid) {
+  const n = notes.find((x) => x.uuid === uuid); if (!n) return false;
+  if (!n.pieces.length) { toast(`Anotación ${n.n}: ${(n.keysOrig || []).length ? 'es de piezas que no están en esta vista' : 'es general de la obra (sin pieza)'}.`); return false; }
+  selectPieces(n.pieces); fitSelection(); lowerSheet(); return true;
+}
 // bloque de anotaciones de la ficha: las que tocan lo seleccionado + escribir una nueva
 function notesBlockHTML(ids) {
   const seen = new Set(), list = [];
@@ -5657,7 +5663,7 @@ async function openBuffers(bufs, siYaHayOtro) {   // Cerebrus: siYaHayOtro() →
            borrar(uuid), puedeEditar(nota), escuchar(alCambiar) → cortar } */
 function desconectarAlmacen() {
   if (almacenCorte) { try { almacenCorte(); } catch (e) { /* nada */ } }
-  almacen = null; almacenCorte = null;
+  almacen = null; almacenCorte = null; ajustesNube = null;
 }
 async function conectarAlmacen(alm) {
   desconectarAlmacen();
@@ -5670,6 +5676,7 @@ async function conectarAlmacen(alm) {
   noteSeq = notes.reduce((mx, n) => Math.max(mx, n.n || 0), 0);
   noteEdit = null;
   notesChanged(false); renderCard();
+  if (alm.cargarAjustes) { const aj = await alm.cargarAjustes(); if (almacen !== alm || !model) return false; usarAjustes(aj); }   // Cerebrus (28/12): cortes y mano de las puertas de este plano
   almacenCorte = alm.escuchar((c) => {
     if (almacen !== alm || !model) return;
     const i = notes.findIndex((x) => x.uuid === (c.uuid || (c.nota && c.nota.uuid)));
@@ -5796,7 +5803,7 @@ function unirCajas(ps) {
 }
 const solapa = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 // una pieza cuya caja ENVUELVE a otra (las paredes en L, un piso, un bloque de mesada) no está ni delante ni detrás:
-// su caja es todo el ambiente y engañaba el lado de afuera (Coco, 02/12: alacenas de Berce abrían para adentro)
+// su caja es todo el ambiente y engañaba el lado de afuera (Coco, 02/12: había alacenas que abrían para adentro)
 const envuelve = (qb, b) => [0, 1, 2].every((k) => qb.mn[k] <= b.c[k] && qb.mx[k] >= b.c[k]);
 // placa vertical (puerta / frente): eje fino y eje del ancho (hacia dónde mira lo decide ladoAfuera)
 function placaDe(p, U) {
@@ -5906,7 +5913,7 @@ function prepararAbrir() {
           const qb = cajaDe(q);
           if (qb.d[wa] > 25 * U || solapa(t0, t1, qb.mn[ta], qb.mx[ta]) <= 0 || solapa(z0, z1, qb.mn[2], qb.mx[2]) < 0.5 * (z1 - z0)) continue;
           // solo las tablas que arrancan pegadas a la puerta (las de su mueble y el de al lado); en una isla, los laterales
-          // del mueble de atrás (espalda con espalda) no cuentan (Coco 02/12, B8 de Berce abría las dos de mano derecha)
+          // del mueble de atrás (espalda con espalda) no cuentan (Coco 02/12, un bajo de isla abría las dos de mano derecha)
           if (g.s > 0 ? qb.mx[ta] < b.mn[ta] - 60 * U : qb.mn[ta] > b.mx[ta] + 60 * U) continue;
           const a0 = Math.max(w0, qb.mn[wa]), a1 = Math.min(w1, qb.mx[wa]); if (a1 > a0) tramos.push([a0, a1]);
         }
@@ -5960,7 +5967,7 @@ function prepararAbrir() {
           if (qb.mn[wa] >= b.mn[wa] + 8 * U && qb.mx[wa] <= b.mx[wa] - 8 * U) continue;   // lo angosto puede ser la caja: el fondo lo da el mueble
           const cerca = x.dir > 0 ? qb.mn[ta] - x.atras : x.atras - qb.mx[ta], lejos = x.dir > 0 ? qb.mx[ta] - x.atras : x.atras - qb.mn[ta];
           if (cerca < -700 * U || cerca > 40 * U) continue;   // solo el mueble de este cajón (lo que arranca pegado al frente o lo rodea), no el de atrás
-          if (lejos < 100 * U) continue;   // un frentín (40 de fondo) no es el fondo del mueble (Coco 03/12: cajones de placard de Freire salían 24 mm)
+          if (lejos < 100 * U) continue;   // un frentín (40 de fondo) no es el fondo del mueble (Coco 03/12: cajones de placard salían 24 mm)
           fondo = Math.max(fondo, Math.min(lejos, 800 * U));
         }
         x.fondo = fondo;
@@ -6245,7 +6252,37 @@ function armarGiro(mv) {
 const claveAperturas = () => 'iris-aperturas:' + ((model && model.fileName) || '') + ':' + (model ? model.pieces.length : 0);
 function leerAperturas() { try { const a = JSON.parse(localStorage.getItem(claveAperturas()) || '{}'); return a && typeof a === 'object' ? a : {}; } catch (e) { return {}; } }
 // cambia de qué lado abre una puerta: 'izq' / 'der' (bisagra) o 'arriba' (pistones, solo alacenas)
-function ponerLado(mv, lado) {
+// Cerebrus (Coco 28/12): con una obra abierta, las vistas por corte y la mano de las puertas se guardan EN LA OBRA (supabase/081):
+// se ven en cualquier compu y siguen al plano aunque se reemplace. ajustesNube = { vistas, ids } · null = en esta compu, como antes.
+var ajustesNube = null;
+const ajustesEnObra = () => !!(ajustesNube && almacen && almacen.guardarAjustes);
+const huellaPuerta = (p) => ({ k: p.uid ? String(p.uid) : '', n: p.name || '', c: cajaDe(p).c.map((v) => Math.round(v * (model.toMM || 1))) });
+const aperturasLista = () => moviles.filter((mv) => mv.tipo === 'gira' && mv.lado !== mv.ladoAuto).map((mv) => ({ ...huellaPuerta(mv.pieces[0]), lado: mv.lado }));
+// la misma puerta: por su código (plano básico) o por su nombre y su lugar (a menos de 100 mm: el plano corregido la puede haber corrido)
+function aperturaDe(lista, p) {
+  const h = huellaPuerta(p); let mejor = null, dm = 100;
+  for (const a of lista) {
+    if (h.k || a.k) { if (h.k && h.k === a.k) return a; continue; }
+    if (a.n !== h.n || !Array.isArray(a.c)) continue;
+    const d = Math.hypot(a.c[0] - h.c[0], a.c[1] - h.c[1], a.c[2] - h.c[2]); if (d < dm) { dm = d; mejor = a; }
+  }
+  return mejor;
+}
+function usarAjustes(aj) {
+  ajustesNube = aj ? { vistas: aj.vistas.filter((v) => v && v.a && v.b), ids: new Set(aj.vistas.map((v) => v.id)) } : null;
+  if (!aj) { tpDondeQueda(); return; }
+  // lo que había quedado en esta compu se suma a lo de la obra (y, si se pudo guardar, deja de estar acá)
+  const locVis = tpVistasLocales().filter((v) => !ajustesNube.ids.has(v.id)), locAp = leerAperturas(), kV = tpClaveVistas(), kA = claveAperturas(), soltar = (k) => (ok) => { if (ok) { try { localStorage.removeItem(k); } catch (e) { /* nada */ } } };
+  for (const mv of moviles) { if (mv.tipo !== 'gira' || locAp[String(mv.pieces[0].i)]) continue; const a = aperturaDe(aj.aperturas, mv.pieces[0]); if (a) ponerLado(mv, a.lado, true); }
+  ajustesNube.vistas = [...ajustesNube.vistas, ...locVis];
+  if (almacen.guardarAjustes) {
+    if (locVis.length) avisoAlmacen(almacen.guardarAjustes('vistas', ajustesNube.vistas).then(soltar(kV)));
+    if (Object.keys(locAp).length) avisoAlmacen(almacen.guardarAjustes('aperturas', aperturasLista()).then(soltar(kA)));
+  }
+  if (tp.de === model) { tpCargarVistas(); tp.vista = -1; tpRepintarSiAbierto(); }
+  tpDondeQueda();
+}
+function ponerLado(mv, lado, callado) {   // callado = viene de lo guardado: no se vuelve a guardar
   if (!mv || mv.tipo !== 'gira' || mv.lado === lado || mv.lado === 'abajo') return;
   if (lado === 'arriba' && !mv.alacena) return;
   if (mv.lado === 'izq' || mv.lado === 'der') mv.ladoBis = mv.lado;   // para volver a la misma mano
@@ -6253,7 +6290,8 @@ function ponerLado(mv, lado) {
   armarGiro(mv);
   armarHerrajes();   // Cerebrus: bisagras y pistones donde corresponde
   if (mv.obj) { mv.t = 0; ponerMovil(mv); animarMoviles(); } else ponerMovil(mv);
-  try {
+  if (!callado && ajustesEnObra()) avisoAlmacen(almacen.guardarAjustes('aperturas', aperturasLista()));
+  else if (!callado) try {
     const a = leerAperturas(), k = String(mv.pieces[0].i);
     if (lado === mv.ladoAuto) delete a[k]; else a[k] = lado;
     if (Object.keys(a).length) localStorage.setItem(claveAperturas(), JSON.stringify(a)); else localStorage.removeItem(claveAperturas());
@@ -6438,7 +6476,7 @@ function tpArmarMuebles() {
       const raiz = (i) => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
       for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
         const a = bs[i], b = bs[j];
-        // hasta 50 mm de luz: la caja del cajón (correderas) y las corredizas (riel) no tocan el mueble (Coco 03/12, placares de Freire)
+        // hasta 50 mm de luz: la caja del cajón (correderas) y las corredizas (riel) no tocan el mueble (Coco 03/12, placares)
         if ([0, 1, 2].every((k) => a.mn[k] <= b.mx[k] + 50 && b.mn[k] <= a.mx[k] + 50)) padre[raiz(i)] = raiz(j);
       }
       const grupos = new Map();
@@ -6573,6 +6611,50 @@ function tpHerrajes(m) {
     if (!esLed(p) || (m.pieces.includes(p) === false && ![0, 1, 2].every((k) => { const c = tpCaja(p); return c.mn[k] >= mn[k] && c.mx[k] <= mx[k]; }))) continue;
     add('Tira LED ' + (/\bEXT\b/i.test(p.name) ? 'exterior ' : /\bINT\b/i.test(p.name) ? 'interior ' : '') + Math.round(Math.max(...(p.dims || [0]))) + ' mm', 1);
   }
+  return out;
+}
+/* Cerebrus (Coco 28/12): los HERRAJES DEL PLANO ENTERO, contados del dibujo, para compararlos con la lista del Cotizator (lo pide
+   src/cloud/herrajes-plano.js al subir el plano final). Solo cuenta: no cambia nada. Cada renglón dice de qué mueble es.
+   · Cajón: caja con laterales de madera (o zapatera) = telescópica; piso + faja de atrás sin laterales = tandem / matrix, alta si la
+     faja mide 140 o más (la alta lleva 200 y la baja 80). Un frente sin caja atrás no es un cajón.
+   · Bisagras por alto de puerta (nBisagras). Los paneles PTA LAV / PTA REV y las puertas de la casa (capa Puerta) no llevan.
+   · Patas: cada cuerpo con el piso entre 60 y 160 mm del suelo, si el plano no tiene banquinas y no es un placard. */
+function leerHerrajes() {
+  const out = { correderas: [], bisagras: [], pistones: [], patas: [], led: [], vidrio: [], paneles: 0, sinCaja: 0 };
+  if (!model) return out;
+  const cod = (p) => { const c = esLed(p) ? '' : partesNombre(p).cod; if (c) return c.toUpperCase(); const t = String(p.name || '').trim().split(/\s+/), u = t[t.length - 1]; return t.length > 1 && /^[A-ZÑ]{1,4}\d{0,3}[A-Z]?$/i.test(u) && !TIPOS_PIEZA.test(u) && !/^ZAP$/i.test(u) ? u.toUpperCase() : ''; };
+  const r50 = (v) => Math.round(v / 50) * 50, abajo50 = (v) => Math.floor((v + 10) / 50) * 50;
+  for (const mv of moviles) {
+    const p = mv.pieces[0], m = cod(p), b = tpCaja(p), d = [0, 1, 2].map((k) => b.mx[k] - b.mn[k]);
+    if (mv.tipo === 'sale') {
+      const { ta, wa } = mv.g, caja = mv.pieces.slice(1).map((q) => { const c = tpCaja(q); return { q, d: [0, 1, 2].map((k) => c.mx[k] - c.mn[k]) }; });
+      const lats = caja.filter((c) => c.d[wa] <= 25 && c.d[ta] > 150 && c.d[2] > 40);
+      const ffs = caja.filter((c) => c.d[ta] <= 25 && c.d[wa] > 100 && c.d[2] > 30);
+      const piso = caja.filter((c) => c.d[2] <= 25 && c.d[wa] > 100 && c.d[ta] > 150 && !/^(EST|TP|TECH|TAPA|SUP)\b/i.test(nt(c.q))).sort((x, y) => y.d[ta] - x.d[ta])[0];
+      if (lats.length) out.correderas.push({ m, tipo: 'tele', largo: abajo50(Math.max(...lats.map((c) => c.d[ta]))) });
+      else if (piso && (!ffs.length || caja.some((c) => /\bZAP\b/i.test(c.q.name || '')))) out.correderas.push({ m, tipo: 'tele', largo: abajo50(piso.d[ta]) });
+      else if (piso) out.correderas.push({ m, tipo: 'tandem', alta: Math.max(...ffs.map((c) => c.d[2])) >= 140, largo: r50(piso.d[ta] + 24) });
+      else out.sinCaja++;
+    } else if (mv.tipo === 'gira') {
+      if (/^PTA\s+(LAV|REV)/i.test(nt(p))) { out.paneles++; continue; }
+      if (/^puertas?$/i.test(tpCapa(p))) continue;
+      const arr = mv.lado === 'arriba' || mv.lado === 'abajo';
+      out.bisagras.push({ m, n: nBisagras(arr ? d[mv.g.wa] : d[2]), piston: mv.lado === 'arriba' });
+      if (mv.lado === 'arriba') out.pistones.push({ m, n: 2 });
+      if (esMarcoVid(p)) out.vidrio.push({ m, m2: d[mv.g.wa] * d[2] / 1e6, ml: 2 * (d[mv.g.wa] + d[2]) / 1000 });
+    }
+  }
+  const cs = model.pieces.map((p) => ({ p, c: tpCaja(p) })), mueble = cs.filter((x) => !TP_FUERA.test(tpCapa(x.p)) && TIPOS_PIEZA.test(nt(x.p).split(/\s+/)[0]));
+  const suelo = mueble.length ? Math.min(...mueble.map((x) => x.c.mn[2])) : 0;
+  const pisa = (a, c) => [0, 1].every((k) => a.mn[k] < c.mx[k] - 20 && c.mn[k] < a.mx[k] - 20);
+  const banquina = cs.some((x) => /^banquinas?/i.test(tpCapa(x.p)));   // la obra va sobre banquina: no lleva patas
+  for (const { p, c } of banquina ? [] : mueble) {
+    if (!/^(PISO|TP)\b/i.test(nt(p)) || c.mx[2] - c.mn[2] > 30) continue;
+    const z = c.mn[2] - suelo; if (z < 60 || z > 160) continue;
+    if (mueble.some((x) => /^VERT\b/i.test(nt(x.p)) && pisa(x.c, c) && Math.abs(x.c.mn[2] - c.mx[2]) < 5)) continue;
+    out.patas.push({ m: cod(p), n: Math.max(c.mx[0] - c.mn[0], c.mx[1] - c.mn[1]) > 1200 ? 6 : 4 });
+  }
+  for (const { p, c } of cs) if (esLed(p)) out.led.push({ m: cod(p), ml: Math.max(...[0, 1, 2].map((k) => c.mx[k] - c.mn[k])) / 1000 });
   return out;
 }
 /* Cerebrus: los que se asignaron a este mueble en el presupuesto (24/12) */
@@ -7394,9 +7476,16 @@ function tpVistaSVG(v, nro, total) {
 }
 
 // ── las vistas quedan guardadas en esta compu, por plano ──
-const tpClaveVistas = () => 'iris-vistas:' + (tp.archivo || '') + ':' + (model ? model.pieces.length : 0);
-function tpCargarVistas() { try { const a = JSON.parse(localStorage.getItem(tpClaveVistas()) || '[]'); tp.vistas = Array.isArray(a) ? a.filter((v) => v && v.a && v.b) : []; } catch (e) { tp.vistas = []; } }
-function tpGuardarVistas() { try { localStorage.setItem(tpClaveVistas(), JSON.stringify(tp.vistas.map(({ id, nombre, a, b, lado, prof, sinPuertas }) => ({ id, nombre, a, b, lado, prof, sinPuertas: !!sinPuertas })))); } catch (e) { /* nada */ } }
+const tpClaveVistas = () => 'iris-vistas:' + ((model && model.fileName) || '') + ':' + (model ? model.pieces.length : 0);
+function tpVistasLocales() { try { const a = JSON.parse(localStorage.getItem(tpClaveVistas()) || '[]'); return Array.isArray(a) ? a.filter((v) => v && v.a && v.b) : []; } catch (e) { return []; } }
+function tpCargarVistas() { tp.vistas = ajustesNube ? ajustesNube.vistas.map((v) => ({ ...v })) : tpVistasLocales(); }   // Cerebrus (28/12): las de la obra
+function tpDondeQueda() { const p = $('#tp-vdonde'); if (p) p.textContent = ajustesEnObra() ? 'Las vistas quedan guardadas en la obra: se ven en cualquier compu y siguen aunque se reemplace el plano.' : 'Las vistas quedan guardadas en esta compu para este plano.'; }
+function tpGuardarVistas() {
+  const l = tp.vistas.map(({ id, nombre, a, b, lado, prof, sinPuertas }) => ({ id, nombre, a, b, lado, prof, sinPuertas: !!sinPuertas }));
+  if (ajustesNube) ajustesNube.vistas = l;
+  if (ajustesEnObra()) { avisoAlmacen(almacen.guardarAjustes('vistas', l)); return; }
+  try { localStorage.setItem(tpClaveVistas(), JSON.stringify(ajustesNube ? l.filter((v) => !ajustesNube.ids.has(v.id)) : l)); } catch (e) { /* nada */ }
+}
 function tpNombreVista() { let i = 1; while (tp.vistas.some((v) => v.nombre === 'Corte ' + i)) i++; return 'Corte ' + i; }
 
 // ── marcar el corte en la planta (pantalla) ──
@@ -7562,7 +7651,7 @@ tpEl.innerHTML = `<div class="tp-top"><b>📐 Planos de taller</b><label>Obra <i
       <button class="btn small" type="button" id="tp-vquitar">🗑 Borrar esta vista</button>
       <label><input type="checkbox" data-op="cotas"> Cotas automáticas</label>
       <p>Se ve lo que hay detrás de la línea naranja, mirando hacia donde apuntan las flechas, hasta la profundidad. Entran los muebles cuyo centro cae dentro de la línea; lo que la línea corta sale en gris.</p>
-      <p>Las vistas quedan guardadas en esta compu para este plano.</p>
+      <p id="tp-vdonde">Las vistas quedan guardadas en esta compu para este plano.</p>
     </div>
     <div id="tp-mop" style="display:flex;flex-direction:column;gap:9px">
     <h4>Qué lleva cada hoja</h4>
@@ -7671,7 +7760,7 @@ function tpPintarAper(m) {
     h += `<div class="tp-ap"><span>${ps.length > 1 ? 'Puerta ' + (i + 1) : 'Puerta'}<small>${tpN(r.u1 - r.u0)} × ${tpN(r.v1 - r.v0)}</small></span><span class="tp-seg">` +
       opc.map(([l, t]) => `<button type="button" data-tp-lado="${i}:${l}" class="${mv.lado === l ? 'on' : ''}" aria-pressed="${mv.lado === l}" title="${l === 'arriba' ? 'Abre para arriba con pistones' : 'Bisagra a la ' + (l === 'izq' ? 'izquierda' : 'derecha') + ', mirando el mueble de frente'}">${t}</button>`).join('') + '</span></div>';
   });
-  h += '<p>Izq. / Der. = de qué lado va la bisagra, mirando el mueble de frente. Queda guardado en esta compu para este plano (también en Iris).</p>';
+  h += '<p>Izq. / Der. = de qué lado va la bisagra, mirando el mueble de frente. Queda guardado ' + (ajustesEnObra() ? 'en la obra' : 'en esta compu para este plano') + ' (también en Iris).</p>';
   el.innerHTML = h; el.hidden = false;
 }
 function tpRepintarSiAbierto() { if (!tpEl.hidden && !tp.planta) { tpPintarLista(); tpPintarHoja(); } }
@@ -7681,7 +7770,7 @@ function abrirPlanosTaller() {
   tp.actual = Math.min(tp.actual, Math.max(0, tp.muebles.length - 1));
   if (tp.archivo !== model.fileName || tp.de !== model) { tp.de = model; tp.archivo = model.fileName; tp.fuera.clear(); tp.actual = 0; tp.vista = -1; tp.titulo = (almacen && almacen.titulo) || String(model.fileName || '').replace(/\.(3dm|obj)$/i, ''); tpCargarVistas(); }
   tp.planta = null; if (tp.vista >= tp.vistas.length) tp.vista = -1;
-  $('#tp-tit').value = tp.titulo;
+  $('#tp-tit').value = tp.titulo; tpDondeQueda();
   tpEl.querySelectorAll('[data-op]').forEach((c) => { c.checked = !!tp.op[c.dataset.op]; });
   tpEl.hidden = false;
   tpPintarLista(); tpPintarHoja();
@@ -7751,7 +7840,7 @@ function imprimirPlanosTaller() {
   setTimeout(() => window.print(), 50);
 }
 $('#btn-taller')?.addEventListener('click', abrirPlanosTaller);
-window.__visor = { ponerHerrajes, abrirPlanosTaller, conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
+window.__visor = { ponerHerrajes, leerHerrajes, irANota, abrirPlanosTaller, conectarAlmacen, desconectarAlmacen, openFiles, openBuffers, snapAt, isVisible, makeSharedFile, get model() { return model; }, get cam() { return cam; }, controls, sel,
   abrirModelo, soltarTodo, permitirMover, get moviles() { return moviles; }, setAbrir, tocarMovil, cerrarTodo, cambiarMano };   // Cerebrus: abrirModelo, soltarTodo, permitirMover · Abrir puertas y cajones
 
 /* ---------------------------------------------------------------------

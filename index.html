@@ -5386,15 +5386,16 @@ $('#sm-make').addEventListener('click', async () => {
 });
 
 /* Cerebrus: compartir por ENLACE (supabase/013). El plano se sube como datos (.json) con un nombre
-   al azar al depósito público "compartidos"; el enlace abre Iris (la app, si está instalada). */
+   al azar al depósito público "compartidos"; el enlace abre Iris (la app, si está instalada).
+   Para SUBIR hace falta usuario de Cerebrus (supabase/083, 29/12); para ABRIR el enlace, no. */
 const CB_SUPA = 'https://fsixqqgrpepvbjqxyqnz.supabase.co';
 const CB_CLAVE = 'sb_publishable_iJQtsTOXGSragPznVo-14Q_vREz5HtX';   // pública a propósito (solo la puerta de entrada)
 const CB_APP = 'https://allin-mobi.github.io/visor-taller/';
-async function subirCompartido(name, withState, withNotes) {
+async function subirCompartido(name, withState, withNotes, llave) {
   const pk = await packBytes(planoBytes(name, withState, withNotes));
   const id = crypto.randomUUID();
   const r = await fetch(CB_SUPA + '/storage/v1/object/compartidos/' + id + '.json', {
-    method: 'POST', headers: { apikey: CB_CLAVE, 'Content-Type': 'application/json', 'x-upsert': 'false' },
+    method: 'POST', headers: { apikey: CB_CLAVE, Authorization: 'Bearer ' + llave, 'Content-Type': 'application/json', 'x-upsert': 'false' },
     body: JSON.stringify({ v: 1, nombre: name, pk }),
   });
   if (!r.ok) throw new Error('subida ' + r.status + ' ' + (await r.text().catch(() => '')));
@@ -5409,6 +5410,7 @@ async function abrirCompartido(id) {
     const j = await r.json();
     const m = parsePlano(await unpackBytes(j.pk));
     showModel(m);
+    m.enlace = CB_APP + '?plano=' + id;   // Cerebrus: quien lo recibió puede reenviar este mismo enlace, sin usuario
     applySharedState(m.sharedState);
     return true;
   } catch (e) {
@@ -5423,17 +5425,20 @@ $('#sm-link')?.addEventListener('click', async () => {
   btn.disabled = true; btn.textContent = 'Subiendo…';
   out.hidden = true; out.classList.remove('err');
   try {
-    const link = await subirCompartido(name, $('#sm-state').checked, notes.length > 0 && $('#sm-notes').checked);
+    const mismo = irisSuelta && !sesionCB() && model && model.enlace;
+    const llave = mismo ? '' : await llaveCB();
+    if (!mismo && !llave) { out.textContent = 'Para mandar un plano por enlace hay que entrar con el usuario de Cerebrus.'; out.classList.add('err'); return; }
+    const link = mismo || await subirCompartido(name, $('#sm-state').checked, notes.length > 0 && $('#sm-notes').checked, llave);
     let compartido = false;
     if (navigator.share) {
       try { await navigator.share({ title: 'Plano ' + name, text: 'Plano "' + name + '" en Iris:', url: link }); compartido = true; }
       catch (e) { if (e && e.name === 'AbortError') compartido = true; }
     }
     if (!compartido) { try { await navigator.clipboard.writeText(link); } catch (e) { /* sin portapapeles */ } }
-    out.innerHTML = (compartido ? 'Listo. ' : 'Enlace copiado: pegalo en WhatsApp o mail. ') + 'Quien lo toque ve el plano en Iris.<br><a href="' + link + '" target="_blank" rel="noopener" style="word-break:break-all">' + link + '</a>';
+    out.innerHTML = (compartido ? 'Listo. ' : 'Enlace copiado: pegalo en WhatsApp o mail. ') + (mismo ? 'Es el mismo enlace que te mandaron: lo que cambiaste acá no va.' : 'Quien lo toque ve el plano en Iris.') + '<br><a href="' + link + '" target="_blank" rel="noopener" style="word-break:break-all">' + link + '</a>';
   } catch (e) {
     console.error(e);
-    out.textContent = 'No pude subir el plano para mandarlo por enlace. Revisá la conexión; si sigue, usá "Crear archivo".';
+    out.textContent = /subida (400|401|403)/.test(e.message) ? 'Cerebrus no dejó subir el plano con este usuario. Salí, volvé a entrar y probá de nuevo; si sigue, usá "Crear archivo".' : 'No pude subir el plano para mandarlo por enlace. Revisá la conexión; si sigue, usá "Crear archivo".';
     out.classList.add('err');
   } finally {
     out.hidden = false; btn.disabled = false; btn.textContent = '📲 Mandar enlace';
@@ -5581,15 +5586,30 @@ function sesionCB() {
   return null;
 }
 function salirCB() { try { localStorage.removeItem(CB_SESION); } catch (e) { /* nada */ } }
-function pedirSesionCB() {
-  if (!irisSuelta || sesionCB()) return Promise.resolve(true);
+/* La llave del usuario para subir un plano por enlace (29/12). Adentro de Cerebrus la da Cerebrus; en la Iris suelta sale del
+   ingreso: dura una hora y se renueva sola. Si ya no sirve, pide la contraseña otra vez. '' = no entró. */
+function anotarSesionCB(email, j, desde) { localStorage.setItem(CB_SESION, JSON.stringify({ email, desde: desde || Date.now(), llave: j.access_token, vence: Date.now() + (j.expires_in || 3600) * 1000, renueva: j.refresh_token })); }
+async function llaveCB() {
+  if (!irisSuelta) { const f = window.parent.__cbIrisLlave; return (f && await f()) || ''; }
+  const s = sesionCB();
+  if (s && s.llave && s.vence - Date.now() > 60000) return s.llave;
+  if (s && s.renueva) {
+    const r = await fetch(CB_SUPA + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: CB_CLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.renueva }) });
+    if (r.ok) { const j = await r.json(); anotarSesionCB(s.email, j, s.desde); return j.access_token; }
+    if (r.status >= 500 || r.status === 429) throw new Error('ingreso ' + r.status);
+  }
+  if (!(await pedirSesionCB('Para mandar un plano por enlace hace falta un usuario de Cerebrus. Quien lo recibe lo abre sin usuario.'))) return '';
+  return (sesionCB() || {}).llave || '';
+}
+function pedirSesionCB(motivo) {   // motivo: pide entrar aunque el ingreso esté recordado (llaveCB)
+  if (!irisSuelta || (!motivo && sesionCB())) return Promise.resolve(true);
   return new Promise((resolve) => {
     document.getElementById('cb-puerta')?.remove();
     const ov = document.createElement('div'); ov.className = 'modal'; ov.id = 'cb-puerta';
     ov.innerHTML = `<form class="modal-box" role="dialog" aria-modal="true" aria-labelledby="cbp-h" style="display:flex;flex-direction:column">
       <h2 id="cbp-h">Entrá con tu usuario de Cerebrus</h2>
-      <p>Para abrir planos propios en Iris hace falta un usuario de Cerebrus. Los planos que te comparten por enlace se ven sin usuario.</p>
-      <label for="cbp-mail">Mail</label><input id="cbp-mail" type="email" autocomplete="username" required>
+      <p>${esc(motivo || 'Para abrir planos propios en Iris hace falta un usuario de Cerebrus. Los planos que te comparten por enlace se ven sin usuario.')}</p>
+      <label for="cbp-mail">Mail</label><input id="cbp-mail" type="email" autocomplete="username" required value="${esc((sesionCB() || {}).email || '')}">
       <label for="cbp-clave">Contraseña</label><input id="cbp-clave" type="password" autocomplete="current-password" required>
       <div class="err" id="cbp-err" role="alert"></div>
       <div class="pie"><button type="button" class="btn" data-cbp="no">Cancelar</button><button type="submit" class="btn primary">Entrar</button></div>
@@ -5606,11 +5626,11 @@ function pedirSesionCB() {
       try {
         const r = await fetch(CB_SUPA + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: CB_CLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: mail, password: clave }) });
         if (!r.ok) { err.textContent = r.status === 400 ? 'Mail o contraseña incorrectos.' : 'No se pudo entrar (' + r.status + '). Probá de nuevo.'; btn.disabled = false; btn.textContent = 'Entrar'; return; }
-        localStorage.setItem(CB_SESION, JSON.stringify({ email: mail, desde: Date.now() }));
+        anotarSesionCB(mail, await r.json());
         fin(true);
       } catch (ex) { err.textContent = 'Sin conexión: para entrar hace falta internet.'; btn.disabled = false; btn.textContent = 'Entrar'; }
     });
-    setTimeout(() => ov.querySelector('#cbp-mail').focus(), 30);
+    setTimeout(() => ov.querySelector(sesionCB() ? '#cbp-clave' : '#cbp-mail').focus(), 30);
   });
 }
 async function openFiles(list) {
